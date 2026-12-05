@@ -223,3 +223,20 @@ test('new URL becomes primary while the old and other variants remain alternativ
   assert.deepEqual(promoted.alternateUrls, ['https://media.example/a.mp4?st=10','https://media.example/a.mp4?st=5']);
   assert.equal(data.normalizeVideo(promoted).title, 'keep');
 });
+
+test('domain visibility combines with other filters and keeps excluded domains available', () => {
+  const videos = [
+    { id:'a', url:'https://www.alpha.test/a.mp4', tags:['keep'] },
+    { id:'b', url:'https://alpha.test/b', tags:['keep'] },
+    { id:'c', url:'https://beta.test/c', tags:['keep'] },
+    { id:'d', url:'https://sub.alpha.test/d', tags:['other'] },
+    { id:'e', url:'https://beta.test/e', hidden:true },
+  ];
+  const before = structuredClone(videos);
+  assert.deepEqual(data.videoDomainCounts(videos), [['alpha.test',2],['beta.test',2],['sub.alpha.test',1]]);
+  assert.deepEqual(filterVideos(videos, { excludedDomains:['alpha.test'], tag:'keep' }).map(v=>v.id), ['c']);
+  assert.deepEqual(filterVideos(videos, { excludedDomains:['alpha.test','beta.test','sub.alpha.test'] }), []);
+  assert.deepEqual(filterVideos(videos, { excludedDomains:[], showHidden:true }).map(v=>v.id), ['e']);
+  assert.deepEqual(filterVideos(videos, { excludedDomains:['beta.test'], showHidden:true }), []);
+  assert.deepEqual(videos,before);
+});

@@ -20,7 +20,7 @@
 
   const state = {
     baseVideos: [], folders: [], meta: {}, query: '', quick: 'all', folderId: '', tag: '', service: '', kind: 'all', sort: 'recent-added', view: 'card', thumbnailSize: 'normal', page: 1, totalPages: 1,
-    seriesSelecting: false, seriesSelected: new Set(), expandedSeries: new Set(),
+    excludedDomains: new Set(), seriesSelecting: false, seriesSelected: new Set(), expandedSeries: new Set(),
     syncTimer: null, syncRunning: false, syncDirty: false, syncPromise: null, editorSaving: false, editorId: null, sheetMode: null, showHidden: false, customDefinitions: { schemaVersion: 1, properties: {} }, customValues: {}, customFilters: {},
   };
   const dom = {};
@@ -31,6 +31,7 @@
   let activePage = null;
   let paginationEventsBound = false;
   let cardRenderer = null;
+  let domainOptionsKey = null;
   const RETURN_INTENT_KEY = 'testcode.video.returnIntent';
   const RETURN_VIEW_KEY = 'testcode.video.listReturnContext';
   let returnIntent = null;
@@ -263,7 +264,7 @@
   // A single filter contract is used for capture, restored-page lookup, and
   // ordinary rendering. Never allow return navigation to bypass custom filters.
   function filterVisibleVideos(scoped) {
-    const visible = Data.filterVideos(scoped, { showHidden: state.showHidden, query: state.query, quick: state.quick === 'all' ? '' : state.quick, folderId: state.folderId, tag: state.tag, service: state.service, kind: state.kind, videoMeta: state.meta, folders: state.folders });
+    const visible = Data.filterVideos(scoped, { showHidden: state.showHidden, query: state.query, quick: state.quick === 'all' ? '' : state.quick, folderId: state.folderId, tag: state.tag, service: state.service, kind: state.kind, excludedDomains: [...state.excludedDomains], videoMeta: state.meta, folders: state.folders });
     return CustomProperties ? visible.filter(video => CustomProperties.matchesFilters(video, state.customDefinitions, state.customValues, Object.values(state.customFilters))) : visible;
   }
 
@@ -445,6 +446,62 @@
     fillSelect(dom.editFolder, state.folders.map((folder) => ({ value: folder.id, label: folder.name })), dom.editFolder.value, '未分類');
   }
 
+  function clearDomainFilter() {
+    state.excludedDomains.clear();
+    domainOptionsKey = null;
+    if (dom.domainList) dom.domainList.replaceChildren();
+    if (dom.domainSummary) dom.domainSummary.textContent = 'ドメインで絞り込む';
+    if (dom.domainFilter) { dom.domainFilter.open = false; dom.domainFilter.hidden = true; }
+  }
+
+  function applyDomainFilter(change) {
+    if (!canReadProtectedData() || !isListMounted()) return;
+    clearReturnIntent();
+    change();
+    state.page = 1;
+    state.seriesSelected.clear();
+    render();
+  }
+
+  function renderDomainFilters(videos) {
+    if (!dom.domainList) return;
+    if (!canReadProtectedData()) { clearDomainFilter(); return; }
+    // Always use the complete library, not the already filtered results,
+    // so an excluded domain can always be selected again.
+    const counts = Data.videoDomainCounts(videos);
+    const domains = new Set(counts.map(([domain]) => domain));
+    for (const domain of state.excludedDomains) {
+      if (!domains.has(domain)) state.excludedDomains.delete(domain);
+    }
+    dom.domainFilter.hidden = !counts.length;
+    dom.domainSummary.textContent = 'ドメインで絞り込む（' + (counts.length - state.excludedDomains.size) + ' / ' + counts.length + ' 表示）';
+    dom.domainsAll.disabled = !state.excludedDomains.size;
+    dom.domainsNone.disabled = !counts.length || state.excludedDomains.size === counts.length;
+    const key = JSON.stringify(counts);
+    if (key !== domainOptionsKey) {
+      domainOptionsKey = key;
+      dom.domainList.replaceChildren();
+      for (const [domain, count] of counts) {
+        const row = document.createElement('label');
+        row.className = 'vl-domain-row';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = domain;
+        const label = document.createElement('span');
+        label.textContent = (domain || 'ドメイン不明') + ' (' + count + '件)';
+        checkbox.addEventListener('change', () => applyDomainFilter(() => {
+          if (checkbox.checked) state.excludedDomains.delete(domain);
+          else state.excludedDomains.add(domain);
+        }));
+        row.append(checkbox, label);
+        dom.domainList.append(row);
+      }
+    }
+    dom.domainList.querySelectorAll('input').forEach(checkbox => {
+      checkbox.checked = !state.excludedDomains.has(checkbox.value);
+    });
+  }
+
   function renderCustomFilters() {
     if (!dom.customFilters || !CustomProperties || !canReadProtectedData()) return;
     dom.customFilters.replaceChildren();
@@ -544,6 +601,7 @@
     for (const selectedId of state.seriesSelected) if (!validIds.has(selectedId)) state.seriesSelected.delete(selectedId);
     const scoped = all.filter((video) => video.hidden === state.showHidden);
     renderFilterOptions(scoped);
+    renderDomainFilters(all);
     renderCustomFilters();
     const filtered = filterVisibleVideos(scoped);
     const videos = sortForReturn(filtered);
@@ -854,6 +912,7 @@
       if (pageAnimation || !preserveListState) renderedResultsKey = null;
       cancelPageAnimation();
       if (preserveListState) return;
+      clearDomainFilter();
       state.seriesSelecting = false; state.seriesSelected.clear();
       state.query = '';
       if (dom.search) dom.search.value = '';
@@ -877,6 +936,10 @@
     dom.folder.addEventListener('change', () => { clearReturnIntent(); state.folderId = dom.folder.value; render(); });
     dom.tag.addEventListener('change', () => { clearReturnIntent(); state.tag = dom.tag.value; render(); });
     dom.service.addEventListener('change', () => { clearReturnIntent(); state.service = dom.service.value; render(); });
+    dom.domainsAll?.addEventListener('click', () => applyDomainFilter(() => state.excludedDomains.clear()));
+    dom.domainsNone?.addEventListener('click', () => applyDomainFilter(() => {
+      state.excludedDomains = new Set(Data.videoDomainCounts(effectiveVideos()).map(([domain]) => domain));
+    }));
     dom.kind.addEventListener('change', () => { clearReturnIntent(); state.kind = dom.kind.value; state.page = 1; savePrefs(); render(); });
     dom.sort.addEventListener('change', () => { clearReturnIntent(); state.sort = dom.sort.value; savePrefs(); render(); });
     dom.view.addEventListener('click', () => { clearReturnIntent(); state.view = state.view === 'card' ? 'compact' : 'card'; savePrefs(); render(); });
@@ -902,7 +965,7 @@
     dom.sheet.addEventListener('click', (event) => { if (event.target === dom.sheet) return; });
     window.addEventListener('online', resumePendingLocalSync);
     document.addEventListener('manga-reader-vpn-status', () => {
-      if (!canReadProtectedData()) return;
+      if (!canReadProtectedData()) { clearDomainFilter(); return; }
       // Global listeners survive SPA transitions, but detached UI must not redraw.
       if (isListMounted()) render();
       resumePendingLocalSync(); // Encrypted queued sync remains permitted off-route.
@@ -915,7 +978,7 @@
     if (dom.accessNotice) dom.accessNotice.hidden = allowed;
     if (dom.add) dom.add.disabled = !allowed;
     if (dom.seriesMode) dom.seriesMode.disabled = !allowed;
-    if (!allowed) { state.seriesSelecting = false; state.seriesSelected.clear(); }
+    if (!allowed) { clearDomainFilter(); state.seriesSelecting = false; state.seriesSelected.clear(); }
     if (dom.deleteBtn) dom.deleteBtn.disabled = !allowed;
     if (dom.createFolder) dom.createFolder.disabled = !allowed;
     if (dom.form) dom.form.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = !allowed; });

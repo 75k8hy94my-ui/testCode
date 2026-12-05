@@ -127,3 +127,33 @@ test('remounting and leaving the video list cancel in-flight page animations', a
   await expect(page.locator('#videoListSection')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.listPageAnimation?.playState)).toBe('idle');
 });
+
+test('domain visibility toggles multiple registered hosts without modifying video records', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(/supabase\.co|\/auth\/v1\/|\/rest\/v1\//i, route => route.abort());
+  await page.goto('index.html');
+  await page.getByRole('button', { name: 'ログインせずに使う' }).click();
+  await page.goto('video.html');
+  await expect(page.locator('#videoLibraryApp')).toBeVisible();
+  await page.evaluate(() => {
+    localStorage.setItem('mangaReaderVideos', JSON.stringify([
+      { id:'domain-a', title:'Alpha', url:'https://www.alpha.test/a', addedAt:1 },
+      { id:'domain-b', title:'Beta', url:'https://beta.test/b', addedAt:2 },
+      { id:'domain-c', title:'Alpha second', url:'https://alpha.test/c', addedAt:3 },
+    ]));
+    localStorage.setItem('mangaReaderVideoMeta', '{}');
+    window.MangaReaderVideoLibrary.refreshFromStorage();
+  });
+  const original = await page.evaluate(() => localStorage.getItem('mangaReaderVideos'));
+  await page.locator('#videoLibraryDomainSummary').click();
+  await expect(page.locator('.vl-card')).toHaveCount(3);
+  await page.getByRole('checkbox', { name:'alpha.test (2件)', exact:true }).uncheck();
+  await expect(page.locator('.vl-card')).toHaveCount(1);
+  await page.getByRole('button', { name:'すべて非表示', exact:true }).click();
+  await expect(page.locator('.vl-card')).toHaveCount(0);
+  await page.getByRole('checkbox', { name:'alpha.test (2件)', exact:true }).check();
+  await expect(page.locator('.vl-card')).toHaveCount(2);
+  await page.getByRole('button', { name:'すべて表示', exact:true }).click();
+  await expect(page.locator('.vl-card')).toHaveCount(3);
+  expect(await page.evaluate(() => localStorage.getItem('mangaReaderVideos'))).toBe(original);
+});

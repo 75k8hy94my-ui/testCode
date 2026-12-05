@@ -32,3 +32,6 @@ html[data-theme="dark"] #videoLibrarySheet{--bg-soft:#10141c;--panel:#161a23;--p
 .vl-series-pick input,.vl-series-select-all input{accent-color:var(--accent);width:16px;height:16px}
 @media(max-width:700px){.vl-series-videos{grid-template-columns:repeat(2,minmax(0,1fr))}.vl-top #videoLibrarySeriesMode{flex:1}}
 @media(max-width:480px){.vl-series-videos{grid-template-columns:minmax(0,1fr)}.vl-series-bar button{flex:1}.vl-series-heading{gap:3px}}
+
+/* Domain visibility is a list filter, not a saved video visibility setting. */
+.vl-domain-filter[hidden]{display:none!important}.vl-domain-actions{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:7px}.vl-domain-actions button:disabled{opacity:.45;cursor:default}.vl-domain-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 12px;max-height: min(26dvh,220px);overflow:auto;padding:0 0 10px}.vl-domain-row{display:flex;align-items:center;gap:8px;min-height:36px;color:var(--text);font-size:13px;cursor:pointer}.vl-domain-row input{flex:0 0 auto;accent-color:var(--accent);width:18px;height:18px}.vl-domain-row span{min-width:0;overflow-wrap:anywhere}

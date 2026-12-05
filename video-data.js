@@ -393,6 +393,21 @@
     }
   }
 
+  // The primary registered URL determines the domain; match the existing
+  // service filter's hostname normalization without using a legacy label.
+  function videoDomain(video) {
+    return deriveService(video.url, '');
+  }
+
+  function videoDomainCounts(videos) {
+    const counts = new Map();
+    for (const video of normalizeVideos(videos)) {
+      const domain = videoDomain(video);
+      counts.set(domain, (counts.get(domain) || 0) + 1);
+    }
+    return [...counts].sort(([a], [b]) => a.localeCompare(b));
+  }
+
   function buildSearchText(video, folders) {
     const folderMap = new Map(normalizeFolders(folders).map((folder) => [folder.id, folder.name]));
     const v = normalizeVideo(video);
@@ -407,6 +422,7 @@
     const folderId = asText(config.folderId);
     const tag = asText(config.tag).toLocaleLowerCase('ja');
     const service = asText(config.service).toLocaleLowerCase('ja');
+    const excludedDomains = new Set(Array.isArray(config.excludedDomains) ? config.excludedDomains : []);
     const quick = asText(config.quick);
     const entryKind = asText(config.kind);
     const entryMeta = config.videoMeta && typeof config.videoMeta === 'object' ? config.videoMeta : {};
@@ -415,6 +431,7 @@
     const showHidden = config.showHidden === true;
     return normalizeVideos(videos).filter((video) => {
       if (video.hidden !== showHidden) return false;
+      if (excludedDomains.has(videoDomain(video))) return false;
       if (['direct', 'bookmark'].includes(entryKind) && videoEntryKind(video, entryMeta[video.id]) !== entryKind) return false;
       if (query && !buildSearchText(video, config.folders).includes(query)) return false;
       if (folderId && video.folderId !== folderId) return false;
@@ -508,5 +525,5 @@
     const number = Math.max(1, index + 1);
     return '名称未設定' + String(number).replace(/[0-9]/g, digit => String.fromCharCode(0xFF10 + Number(digit)));
   }
-  return { displayTitle, WATCH_STATUSES, parseMediaTime, formatMediaTime, mergeVideoMetaPreservingThumbnailTime, parseTags, normalizeVideo, normalizeVideos, normalizeFolders, deriveService, buildSearchText, filterVideos, sortVideos, groupVideosBySeries, planSeriesChanges, removeFolder, legacyUrl, parseLegacyUrl, isDirectVideoUrl, classifyVideoUrl, videoEntryKind, storageFieldsForVideoUrl, stableUrlToken, videoUrlIdentity, findDuplicateVideoUrls, planVideoUrlConsolidation, alternateUrls, promoteVideoUrl, getRotationDirection, getDisplayDimensions };
+  return { displayTitle, WATCH_STATUSES, parseMediaTime, formatMediaTime, mergeVideoMetaPreservingThumbnailTime, parseTags, normalizeVideo, normalizeVideos, normalizeFolders, deriveService, videoDomainCounts, buildSearchText, filterVideos, sortVideos, groupVideosBySeries, planSeriesChanges, removeFolder, legacyUrl, parseLegacyUrl, isDirectVideoUrl, classifyVideoUrl, videoEntryKind, storageFieldsForVideoUrl, stableUrlToken, videoUrlIdentity, findDuplicateVideoUrls, planVideoUrlConsolidation, alternateUrls, promoteVideoUrl, getRotationDirection, getDisplayDimensions };
 }));

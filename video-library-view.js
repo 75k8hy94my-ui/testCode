@@ -43,6 +43,14 @@
         <button id="videoLibraryView" class="vl-icon-btn" type="button" aria-label="表示形式を切り替え">表示</button>
         <label class="vl-thumbnail-size-label" for="videoLibraryThumbnailSize">サムネイルサイズ <select id="videoLibraryThumbnailSize" aria-label="動画一覧のサムネイルサイズ"><option value="small">小</option><option value="normal">標準</option><option value="large">大</option></select></label>
       </div>
+      <details id="videoLibraryDomainFilter" class="vl-custom-filter vl-domain-filter" hidden>
+        <summary id="videoLibraryDomainSummary">ドメインで絞り込む</summary>
+        <div class="vl-domain-actions">
+          <button id="videoLibraryDomainsAll" class="vl-icon-btn" type="button">すべて表示</button>
+          <button id="videoLibraryDomainsNone" class="vl-icon-btn" type="button">すべて非表示</button>
+        </div>
+        <div id="videoLibraryDomains" class="vl-domain-list" role="group" aria-label="表示するドメイン"></div>
+      </details>
       <details class="vl-custom-filter"><summary>カスタムプロパティで絞り込む</summary><div id="videoLibraryCustomFilters" class="vl-custom-filter-list"></div></details>
       <div id="videoLibrarySeriesBar" class="vl-series-bar" hidden>
         <span id="videoLibrarySeriesCount">0本選択中</span>
@@ -100,6 +108,8 @@
       section, app, search: document.getElementById('videoLibrarySearch'), quick: document.getElementById('videoLibraryQuick'),
       folder: document.getElementById('videoLibraryFolder'), tag: document.getElementById('videoLibraryTag'), service: document.getElementById('videoLibraryService'), kind: document.getElementById('videoLibraryKind'),
       sort: document.getElementById('videoLibrarySort'), view: document.getElementById('videoLibraryView'), thumbnailSize: document.getElementById('videoLibraryThumbnailSize'), foldersBtn: document.getElementById('videoLibraryFolders'),
+      domainFilter: document.getElementById('videoLibraryDomainFilter'), domainSummary: document.getElementById('videoLibraryDomainSummary'),
+      domainList: document.getElementById('videoLibraryDomains'), domainsAll: document.getElementById('videoLibraryDomainsAll'), domainsNone: document.getElementById('videoLibraryDomainsNone'),
       customFilters: document.getElementById('videoLibraryCustomFilters'),
       seriesMode: document.getElementById('videoLibrarySeriesMode'), seriesBar: document.getElementById('videoLibrarySeriesBar'),
       seriesCount: document.getElementById('videoLibrarySeriesCount'), seriesGroup: document.getElementById('videoLibrarySeriesGroup'),
