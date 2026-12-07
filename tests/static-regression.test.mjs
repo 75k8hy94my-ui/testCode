@@ -55,7 +55,7 @@ test('Reader uses itemId identity and returns to the bookshelf', () => {
   assert.match(read('reader-target.js'), /searchParams\.get\(QUERY_KEY\)/);
   assert.match(runtime, /repository\.loadItem\(id\)/);
   assert.doesNotMatch(runtime, /find\(\(item\) => item\.url/);
-  assert.match(runtime, /location\.replace\('manga\.html'\)/);
+  assert.match(runtime, /location\.replace\(bookshelfReturnUrl\)/);
 });
 
 test('Reader stores progress and favorite updates through its focused repository', () => {

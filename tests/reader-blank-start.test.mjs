@@ -58,7 +58,7 @@ test('unexpected Reader boot failure reveals recovery links instead of retaining
   assert.match(html, /\}\)\(\)\.catch\(\(\) => \{/);
   assert.match(html, /document\.documentElement\.classList\.remove\('auth-pending'\)/);
   assert.match(html, /リーダーを起動できませんでした/);
-  assert.match(html, /\['manga\.html', '本棚へ戻る'\]/);
+  assert.match(html, /buildBookshelfReturnUrl\(location\) \|\| 'manga\.html', '本棚へ戻る'\]/);
   assert.match(html, /\['sync\.html', '保管庫を確認'\]/);
 });
 

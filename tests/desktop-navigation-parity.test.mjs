@@ -33,7 +33,7 @@ test('Reader remains an independent item page and closes to the bookshelf', () =
   const runtime = read('reader-runtime.js');
   assert.doesNotMatch(reader, /desktop-navigation|app-desktop-rail|mobile-bottom-nav/);
   assert.match(reader, /id="closeBtn"/);
-  assert.match(runtime, /location\.replace\('manga\.html'\)/);
+  assert.match(runtime, /location\.replace\(bookshelfReturnUrl\)/);
 });
 
 test('SPA chrome exposes shared profile action without Reader route assumptions', () => {
