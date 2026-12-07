@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const STYLESHEET_URL = 'manga-list.css?v=20261115-touch-sheet-v2';
+  const STYLESHEET_URL = 'manga-list.css?v=20261207-cover-only';
   const SCRIPT_URLS = [
     ['manga-source-type.js?v=20261119-hitomi-classification', 'mangaSourceType'],
     ['manga-list-template.js?v=20261119-preview-visibility', 'mangaRouteTemplate'],
@@ -34,7 +34,7 @@
     ['manga-list-dom-resolver.js?v=20260922-dom-resolver', 'mangaRouteResolver'],
     ['manga-list-elements.js?v=20260922-elements', 'mangaRouteElements'],
     ['manga-list-mount.js?v=20260922-mount', 'mangaRouteMount'],
-    ['manga-list-card.js?v=20261115-card-context-menu', 'mangaRouteCard'],
+    ['manga-list-card.js?v=20261207-cover-only', 'mangaRouteCard'],
     ['manga-list-state.js?v=20260922-state', 'mangaRouteState'],
     ['manga-list-view-model.js?v=20261119-preview-visibility', 'mangaRouteViewModel'],
     ['manga-list-renderer.js?v=20261009-desktop-liquid-pager', 'mangaRouteRenderer'],

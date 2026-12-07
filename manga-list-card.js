@@ -29,29 +29,32 @@
       card.appendChild(cover);
 
       const appendDetails = () => {
+        // One metadata group: below the cover on desktop, inside it only on mobile cover failure.
+        const details = documentRef.createElement('div');
+        details.className = 'book-details';
         const title = documentRef.createElement('div');
         title.className = 'book-title';
         title.textContent = itemDisplayTitle(item);
-        card.appendChild(title);
+        details.appendChild(title);
         if (item.series) {
           const seriesEl = documentRef.createElement('div');
           seriesEl.className = 'book-series';
           seriesEl.textContent = 'シリーズ';
-          card.appendChild(seriesEl);
+          details.appendChild(seriesEl);
         }
         if (item.author) {
           const authorEl = documentRef.createElement('div');
           authorEl.className = 'book-author';
           authorEl.textContent = item.author;
           authorEl.title = item.author;
-          card.appendChild(authorEl);
+          details.appendChild(authorEl);
         }
         if (item.isDoujin && item.sourceWork) {
           const sourceWorkEl = documentRef.createElement('div');
           sourceWorkEl.className = 'book-author';
           sourceWorkEl.textContent = '同人誌 ・ ' + item.sourceWork;
           sourceWorkEl.title = '元ネタの作品名: ' + item.sourceWork;
-          card.appendChild(sourceWorkEl);
+          details.appendChild(sourceWorkEl);
         }
         const tags = Array.isArray(item.tags) ? item.tags.filter(Boolean) : [];
         if (tags.length) {
@@ -70,7 +73,7 @@
             moreEl.textContent = '+' + (tags.length - 3);
             tagsEl.appendChild(moreEl);
           }
-          card.appendChild(tagsEl);
+          details.appendChild(tagsEl);
         }
         const readingEl = documentRef.createElement('div');
         readingEl.className = 'book-reading' + (item.lastReadAt ? '' : ' unread');
@@ -78,9 +81,10 @@
         readingEl.title = item.lastReadAt
           ? '最終読書: ' + new Date(Number(item.lastReadAt)).toLocaleString('ja-JP') + ' / ' + (Number(item.readCount) || 1) + '回'
           : 'まだ読んでいません';
-        card.appendChild(readingEl);
+        details.appendChild(readingEl);
         if (item.lastReadAt) readingEl.remove();
         else readingEl.textContent = '未読';
+        card.appendChild(details);
       };
 
       return { card, select, cover, img, appendDetails };
