@@ -133,6 +133,7 @@
     }
     elements.url.value = current.url;
     elements.title.value = current.title;
+    elements.title.placeholder = current.autoTitle || '';
     elements.alternateUrls.value = (current.alternateUrls || []).join('\n');
     const updateAlternateChoices = () => {
       const choice = form.querySelector('#videoEditAlternateChoice');

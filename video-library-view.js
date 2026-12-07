@@ -152,7 +152,7 @@
   function createCard(video) {
     const VideoCard = root.MangaReaderVideoCard;
     if (!VideoCard || typeof VideoCard.create !== 'function') throw new Error('video card component is unavailable');
-    const title = Data.displayTitle(video, effectiveVideos());
+    const title = Data.displayTitle(video);
     const isBookmark = Data.videoEntryKind(video, state.meta[String(video.id)]) === 'bookmark';
     const metadata = [];
     const service = Data.deriveService(video.url, video.a);

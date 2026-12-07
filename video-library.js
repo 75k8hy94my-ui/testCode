@@ -200,6 +200,38 @@
     if (canReadProtectedData() && PropertyStore && CustomProperties) { const custom = PropertyStore.read(); state.customDefinitions = custom.definitions; state.customValues = custom.values; }
   }
 
+  let autoTitlesRunning = false;
+  async function ensureAutomaticTitles() {
+    const storage = window.MangaReaderStorage;
+    if (autoTitlesRunning || !storage?.withWriteLock || !isListMounted() || !canReadProtectedData() ||
+        !Data.planAutomaticVideoTitles(state.baseVideos, state.meta)) return;
+    autoTitlesRunning = true;
+    try {
+      const saved = await storage.withWriteLock(() => {
+        if (!isListMounted() || !canReadProtectedData()) return false;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const before = storage.snapshot([VIDEO_KEY, META_KEY]);
+          const videos = JSON.parse(before.get(VIDEO_KEY) ?? '[]');
+          const meta = JSON.parse(before.get(META_KEY) ?? '{}');
+          if (!Array.isArray(videos) || !meta || typeof meta !== 'object' || Array.isArray(meta)) return false;
+          const next = Data.planAutomaticVideoTitles(videos, meta);
+          if (!next) return true; // another tab already saved the names
+          if (!markLocalChangesPending()) return false;
+          try { storage.writeBatch(before, [[META_KEY, next]]); return true; }
+          catch (error) { if (error.code !== 'STORAGE_CHANGED') throw error; }
+        }
+        return false;
+      });
+      if (!saved) return;
+      scheduleVaultSync();
+      if (isListMounted() && canReadProtectedData()) render();
+    } catch (_) {
+      if (isListMounted() && canReadProtectedData()) setStatus('動画の自動タイトルを保存できませんでした。', true);
+    } finally {
+      autoTitlesRunning = false;
+    }
+  }
+
   let urlMigrationRunning = false;
   async function migrateExistingVideoUrls() {
     if (urlMigrationRunning || !canReadProtectedData()) return;
@@ -619,6 +651,7 @@
     restoreVideoPage();
     syncAccessUi();
     const all = effectiveVideos();
+    void ensureAutomaticTitles();
     const validIds = new Set(all.map(video => String(video.id)));
     for (const selectedId of state.seriesSelected) if (!validIds.has(selectedId)) state.seriesSelected.delete(selectedId);
     const scoped = all.filter((video) => video.hidden === state.showHidden);

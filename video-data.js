@@ -77,7 +77,7 @@
       }
       const next = { ...raw };
       const previous = existing[id] && typeof existing[id] === 'object' && !Array.isArray(existing[id]) ? existing[id] : null;
-      const preservedFields = ['thumbnailTimeSeconds', 'rotate90', 'rotate90Direction', 'rotationKeyframes', 'durationSeconds', 'videoWidth', 'videoHeight', 'shortsMediaInfoUrlKey', 'virtualPublishedEdit', 'virtualPublishedPrevious'];
+      const preservedFields = ['autoTitle', 'thumbnailTimeSeconds', 'rotate90', 'rotate90Direction', 'rotationKeyframes', 'durationSeconds', 'videoWidth', 'videoHeight', 'shortsMediaInfoUrlKey', 'virtualPublishedEdit', 'virtualPublishedPrevious'];
       preservedFields.forEach((field) => {
         if (!Object.prototype.hasOwnProperty.call(next, field) && previous && Object.prototype.hasOwnProperty.call(previous, field)) {
           next[field] = previous[field];
@@ -320,6 +320,7 @@
     return {
       id: asText(x.id) || `v-${Math.random().toString(36).slice(2)}-${now}`,
       title: asText(x.title),
+      autoTitle: asText(x.autoTitle),
       url: asText(x.url) || legacyUrl(a, b),
       alternateUrls: alternateUrls(x),
       a,
@@ -411,7 +412,7 @@
   function buildSearchText(video, folders) {
     const folderMap = new Map(normalizeFolders(folders).map((folder) => [folder.id, folder.name]));
     const v = normalizeVideo(video);
-    return [v.title, v.memo, v.tags.join(' '), folderMap.get(v.folderId) || '', deriveService(v.url, v.a), v.url, v.a, v.b]
+    return [displayTitle(v), v.memo, v.tags.join(' '), folderMap.get(v.folderId) || '', deriveService(v.url, v.a), v.url, v.a, v.b]
       .join(' ')
       .toLocaleLowerCase('ja');
   }
@@ -446,7 +447,7 @@
   function sortVideos(videos, mode) {
     const list = normalizeVideos(videos).slice();
     const selected = asText(mode) || 'recent-added';
-    const cmpText = (a, b) => a.title.localeCompare(b.title, 'ja', { sensitivity: 'base' }) || a.id.localeCompare(b.id);
+    const cmpText = (a, b) => displayTitle(a).localeCompare(displayTitle(b), 'ja', { sensitivity: 'base' }) || a.id.localeCompare(b.id);
     list.sort((a, b) => {
       if (selected === 'oldest') return a.addedAt - b.addedAt || cmpText(a, b);
       if (selected === 'recent-opened') return (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0) || b.addedAt - a.addedAt || cmpText(a, b);
@@ -516,14 +517,67 @@
     };
   }
 
-  function displayTitle(video, allVideos) {
-    const given = asText(video && video.title);
-    if (given) return given;
-    const id = video && String(video.id);
-    const untitled = (Array.isArray(allVideos) ? allVideos : []).filter(item => !asText(item && item.title));
-    const index = untitled.findIndex(item => item && String(item.id) === id);
-    const number = Math.max(1, index + 1);
-    return '名称未設定' + String(number).replace(/[0-9]/g, digit => String.fromCharCode(0xFF10 + Number(digit)));
+  const TITLE_ADJECTIVES = 'かわいい 小さな 大きな まるい やわらかい かるい あたたかい つめたい あまい すっぱい からい しょっぱい にがい おいしい ふわふわの もちもちの さらさらの きらきらの のんびりした すばやい しずかな にぎやかな げんきな ねむたい おおらかな すなおな おだやかな まじめな なかよしの ゆかいな はずかしがりの たのしい うれしい めずらしい あたらしい なつかしい かしこい やさしい さわやかな みずみずしい'.split(' ');
+  const TITLE_COLORS = '緑の 赤い 青い 黄色い 白い 黒い 茶色の 桃色の 紫の 水色の 金色の 銀色の 橙色の 虹色の 深緑の 紺色の 若草色の 空色の 桜色の 朱色の 琥珀色の 藤色の 山吹色の すみれ色の 薄紅の クリーム色の ミント色の レモン色の チョコ色の 雪色の 海色の 夕焼け色の'.split(' ');
+  const TITLE_NOUNS = 'リンゴ バナナ イチゴ オレンジ ミカン ブドウ モモ メロン スイカ ナシ キウイ レモン パイナップル マンゴー サクランボ ブルーベリー パン ケーキ プリン ドーナツ ワッフル クッキー パフェ ゼリー アイス チョコレート おにぎり おもち うどん そば ラーメン カレー おすし たまご チーズ トマト ニンジン カボチャ ジャガイモ ナス トウモロコシ ウサギ ネコ イヌ ハムスター リス キツネ タヌキ クマ パンダ コアラ シカ ゾウ キリン ライオン トラ ヒツジ ヤギ ウマ ウシ ブタ カピバラ アルパカ ハリネズミ ラッコ アザラシ イルカ クジラ ペンギン カメ カエル フクロウ スズメ ツバメ アヒル インコ カモ タコ クラゲ'.split(' ');
+  function titleSeed(id) {
+    let hash = 2166136261;
+    for (const letter of id) hash = Math.imul(hash ^ letter.codePointAt(0), 16777619);
+    return hash >>> 0;
   }
-  return { displayTitle, WATCH_STATUSES, parseMediaTime, formatMediaTime, mergeVideoMetaPreservingThumbnailTime, parseTags, normalizeVideo, normalizeVideos, normalizeFolders, deriveService, videoDomainCounts, buildSearchText, filterVideos, sortVideos, groupVideosBySeries, planSeriesChanges, removeFolder, legacyUrl, parseLegacyUrl, isDirectVideoUrl, classifyVideoUrl, videoEntryKind, storageFieldsForVideoUrl, stableUrlToken, videoUrlIdentity, findDuplicateVideoUrls, planVideoUrlConsolidation, alternateUrls, promoteVideoUrl, getRotationDirection, getDisplayDimensions };
+  function generatedTitle(index) {
+    const noun = TITLE_NOUNS[index % TITLE_NOUNS.length];
+    index = Math.floor(index / TITLE_NOUNS.length);
+    const color = TITLE_COLORS[index % TITLE_COLORS.length];
+    index = Math.floor(index / TITLE_COLORS.length);
+    const adjective = TITLE_ADJECTIVES[index % TITLE_ADJECTIVES.length];
+    const cycle = Math.floor(index / TITLE_ADJECTIVES.length);
+    return (cycle ? cycle.toLocaleString('ja-JP', {useGrouping: false}) + '番目の' : '') + adjective + color + noun;
+  }
+
+  // Only metadata for real, currently registered IDs is changed. Keep the
+  // generated title separate so a handwritten or fetched title can override it.
+  function planAutomaticVideoTitles(videos, meta) {
+    const byId = new Map();
+    for (const video of videos) {
+      const id = asText(video?.id);
+      if (id && !byId.has(id)) byId.set(id, video);
+    }
+    const manualTitles = new Set();
+    const autoTitles = new Set();
+    const pending = [];
+    const ids = [...byId.keys()].sort();
+    for (const id of ids) {
+      const entry = Object.hasOwn(meta, id) ? meta[id] : null;
+      const metadata = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : {};
+      const title = asText(Object.hasOwn(metadata, 'title') ? metadata.title : byId.get(id).title);
+      const autoTitle = asText(metadata.autoTitle);
+      if (title) manualTitles.add(title);
+      // If separate offline devices create a collision, retain the first
+      // owner by ID and allocate a new name only to the other owner.
+      if (autoTitle && !autoTitles.has(autoTitle)) autoTitles.add(autoTitle);
+      else if (autoTitle || !title) pending.push([id, metadata]);
+    }
+    if (!pending.length) return null;
+    const next = { ...meta };
+    const capacity = TITLE_ADJECTIVES.length * TITLE_COLORS.length * TITLE_NOUNS.length;
+    for (const [id, metadata] of pending) {
+      const offset = titleSeed(id) % capacity;
+      let step = 0;
+      let candidate;
+      do {
+        const index = step < capacity ? (offset + step) % capacity : step;
+        candidate = generatedTitle(index);
+        step += 1;
+      } while (autoTitles.has(candidate) || manualTitles.has(candidate));
+      autoTitles.add(candidate);
+      Object.defineProperty(next, id, { value: { ...metadata, autoTitle: candidate }, enumerable: true, writable: true, configurable: true });
+    }
+    return next;
+  }
+
+  function displayTitle(video) {
+    return asText(video?.title) || asText(video?.autoTitle) || '動画';
+  }
+  return { displayTitle, planAutomaticVideoTitles, WATCH_STATUSES, parseMediaTime, formatMediaTime, mergeVideoMetaPreservingThumbnailTime, parseTags, normalizeVideo, normalizeVideos, normalizeFolders, deriveService, videoDomainCounts, buildSearchText, filterVideos, sortVideos, groupVideosBySeries, planSeriesChanges, removeFolder, legacyUrl, parseLegacyUrl, isDirectVideoUrl, classifyVideoUrl, videoEntryKind, storageFieldsForVideoUrl, stableUrlToken, videoUrlIdentity, findDuplicateVideoUrls, planVideoUrlConsolidation, alternateUrls, promoteVideoUrl, getRotationDirection, getDisplayDimensions };
 }));
