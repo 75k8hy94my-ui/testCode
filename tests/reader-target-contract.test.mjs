@@ -29,3 +29,15 @@ test('legacy URL target and transient launch handoff are absent', () => {
   assert.equal(Object.hasOwn(target, 'readLegacyTarget'), false);
   assert.equal(Object.hasOwn(target, 'LAST_TARGET_KEY'), false);
 });
+
+test('reader carries only the positive numbered source shelf page, not an arbitrary return URL', () => {
+  const target = loadTarget();
+  assert.equal(target.buildReaderUrl('a b', 'reader.html', 3), 'reader.html?item=a%20b&shelfPage=3');
+  assert.equal(target.buildReaderUrl('a b', 'reader.html', 1), 'reader.html?item=a%20b');
+  assert.equal(target.bookshelfPageFromLocation({ href: 'manga.html?page=3&view=spreadsheet' }), 3);
+  assert.equal(target.buildBookshelfReturnUrl({ href: 'reader.html?item=a&shelfPage=3&return=https://elsewhere.test' }), 'manga.html?page=3');
+  for (const invalid of ['0', '-2', '1.9', '3e1', '9007199254740992', '%2F%2Felsewhere.test']) {
+    assert.equal(target.bookshelfPageFromLocation({ href: 'manga.html?page=' + invalid }), 1);
+    assert.equal(target.buildBookshelfReturnUrl({ href: 'reader.html?shelfPage=' + invalid }), 'manga.html');
+  }
+});

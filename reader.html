@@ -118,7 +118,7 @@
   <script src="vault-sync-merge.js?v=20261010-vault-sync-audit"></script>
 <script src="vault-session.js?v=20261119-video-persistence"></script><script src="vault-conflict-ui.js?v=20261017-readable-conflicts"></script>
   <script src="browser-storage.js?v=20261119-video-persistence"></script>
-  <script src="reader-target.js?v=20261004-reader-item-route"></script>
+  <script src="reader-target.js?v=20261207-bookshelf-return-page"></script>
   <script src="manga-source-type.js?v=20261119-hitomi-classification"></script>
   <script src="vault-payload.js?v=20261018-statutes-independent-vault"></script>
   <script src="feature-flags.js"></script>
@@ -142,7 +142,7 @@
   <script src="reader-progress-repository.js?v=20261011-pending-sync"></script>
   <script src="reader-item-repository.js"></script>
   <script src="reader-sync-scheduler.js?v=20261008-reader-close-sync"></script>
-  <script src="reader-runtime.js?v=20261119-remote-pages"></script>
+  <script src="reader-runtime.js?v=20261207-bookshelf-return-page"></script>
   <script>
     window.MangaReaderBootPromise = (async () => {
       const sessionKey = 'mangaReaderSupabaseSession';
@@ -180,7 +180,7 @@
         heading.textContent = 'リーダーを起動できませんでした';
         const actions = document.createElement('div');
         actions.className = 'vpnReaderGateActions';
-        for (const [href, label] of [['manga.html', '本棚へ戻る'], ['sync.html', '保管庫を確認']]) {
+        for (const [href, label] of [[window.MangaReaderTarget?.buildBookshelfReturnUrl(location) || 'manga.html', '本棚へ戻る'], ['sync.html', '保管庫を確認']]) {
           const link = document.createElement('a');
           link.className = 'ctrlBtn';
           link.href = href;
@@ -210,7 +210,7 @@
         const actions = document.createElement('div'); actions.className = 'vpnReaderGateActions';
         const recheck = document.createElement('button'); recheck.type = 'button'; recheck.className = 'ctrlBtn vpnStatusButton'; recheck.dataset.vpnStatusButton = '1'; recheck.dataset.vpnRecheckButton = '1'; recheck.textContent = 'VPN接続を再確認';
         const diagnostics = document.createElement('button'); diagnostics.type = 'button'; diagnostics.className = 'ctrlBtn vpnDiagnosticsButton'; diagnostics.dataset.vpnDiagnosticsButton = '1'; diagnostics.textContent = 'VPN診断';
-        const back = document.createElement('a'); back.className = 'ctrlBtn'; back.href = 'manga.html'; back.textContent = '本棚へ戻る';
+        const back = document.createElement('a'); back.className = 'ctrlBtn'; back.href = MangaReaderTarget.buildBookshelfReturnUrl(location); back.textContent = '本棚へ戻る';
         actions.append(recheck, diagnostics, back); section.append(heading, detail, actions); message.replaceChildren(section);
         document.getElementById('currentTitle').textContent = '';
         document.getElementById('readerStatus').textContent = '';
@@ -276,7 +276,7 @@
           startReader().catch(showStartFailure);
         });
         const back = document.createElement('a');
-        back.href = 'manga.html';
+        back.href = MangaReaderTarget.buildBookshelfReturnUrl(location);
         back.className = 'ctrlBtn';
         back.textContent = '本棚へ戻る';
         actions.append(retry, back);

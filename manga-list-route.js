@@ -45,7 +45,7 @@
     ['manga-list-runtime-context.js?v=20261010-vault-sync-v4-delete', 'mangaRouteContext'],
     ['manga-list-cover-cache.js?v=20261008-cover-cache', 'mangaRouteCoverCache'],
     ['manga-list-image-cache.js?v=20261011-encrypted-cache', 'mangaRouteImageCache'],
-    ['reader-target.js?v=20261003-reader-launch-contract', 'mangaReaderTarget'],
+    ['reader-target.js?v=20261207-bookshelf-return-page', 'mangaReaderTarget'],
     ['manga-hash-cover-preview.js?v=20261114-hash-cover-preview', 'mangaHashCoverPreview'],
     ['manga-list-host-runtime.js?v=20261119-hitomi-classification', 'mangaRouteHost'],
     ['manga-list-runtime.js?v=20261115-finger-drag', 'mangaRouteRuntime'],
@@ -111,13 +111,13 @@
     return dependencyPromise;
   }
 
-  function createState(storage, keys, canReadProtectedData) {
+  function createState(storage, keys, canReadProtectedData, initialBookshelfPage) {
     let legacyMigrated = false;
     let state = {
       savedItems: [], savedFolders: [], authorCards: [], savedVideos: [],
       currentFolderView: null, currentSeriesView: null, currentAuthorView: null,
       shelfSearchQuery: '', shelfFilters: { series: '', author: '', tags: '', source: '' },
-      shelfSort: 'added-desc', bookshelfPage: 1, reorderMode: false,
+      shelfSort: 'added-desc', bookshelfPage: initialBookshelfPage, reorderMode: false,
       bulkEditMode: false, bulkSelectedIds: new Set(), recentlyClosedItemId: null,
       showPreviewWorks: false,
       recentlyClosedFolderId: null, groupByAuthorEnabled: false,
@@ -193,7 +193,9 @@
         authorCards: 'mangaReaderAuthorCards',
         savedVideos: 'mangaReaderVideos',
       };
-      const data = createState(storage, keys, canReadProtectedData);
+      const readerTarget = windowRef.MangaReaderTarget;
+      const data = createState(storage, keys, canReadProtectedData,
+        readerTarget.bookshelfPageFromLocation(windowRef.location));
       // Only opaque IDs are recorded. Network cleanup is deferred while VPN access is blocked.
       const cleanupQueueKey = 'mangaReaderPendingEncryptedAssetCleanup';
       const sessionUserId = () => {
@@ -383,7 +385,7 @@
         },
         navigation: {
           readerUrl: 'reader.html',
-          buildReaderUrl: (itemId, base) => windowRef.MangaReaderTarget.buildReaderUrl(itemId, base),
+          buildReaderUrl: (itemId, base) => readerTarget.buildReaderUrl(itemId, base, data.get().bookshelfPage),
           // Reader is a separate document; the URL item id is its only route identity.
           navigate: (url) => {
             if (windowRef.location && typeof windowRef.location.assign === 'function') windowRef.location.assign(url);
@@ -392,7 +394,23 @@
         },
       });
       const state = data.get;
-      const setState = data.set;
+      const setState = (next) => {
+        const value = data.set(next);
+        const page = next.bookshelfPage;
+        if (canReadProtectedData() && Number.isSafeInteger(page) && page > 0) {
+          try {
+            const href = new URL(windowRef.location.href);
+            if (!href.pathname.endsWith('/manga.html')) return value;
+            const key = readerTarget.BOOKSHELF_PAGE_QUERY;
+            if (page === 1) href.searchParams.delete(key);
+            else href.searchParams.set(key, String(page));
+            if (href.href !== windowRef.location.href) {
+              windowRef.history.replaceState(windowRef.history.state, '', href.href);
+            }
+          } catch (_) { /* The shelf remains available even if history is unavailable. */ }
+        }
+        return value;
+      };
       const renderList = () => runtime.renderSavedList();
       const title = (item) => item.title || item.url || '無題';
       const itemSubtext = (item) => {
@@ -497,7 +515,9 @@
       };
       const renderAuthorDashboard = (show) => { if (elements && elements.dashboard && !show) elements.dashboard.replaceChildren(); };
       const contextDeps = {
-        getState: state, setState, getElements: () => elements, getDocument: () => documentRef, getConfig: () => config,
+        // Rendering may temporarily clamp against an empty list (VPN check/hydration).
+        // Only navigation changes the URL; keep the requested page for the next mount.
+        getState: state, setState: data.set, getElements: () => elements, getDocument: () => documentRef, getConfig: () => config,
         getSavedVideos: () => state().savedVideos, clearLocalCoverObjectUrls: coverCache.clear,
         confirmAction: (message) => windowRef.confirm(message), setTimeout: windowRef.setTimeout.bind(windowRef),
         persistItems: host.persistItems, persistFolders: host.persistFolders, persistAuthorCards: host.persistAuthorCards, persistAll: host.persistAll, scheduleCloudSync: host.scheduleCloudSync,

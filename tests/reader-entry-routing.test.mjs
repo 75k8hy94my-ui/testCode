@@ -22,7 +22,7 @@ test('reader requires an explicit item route and has no legacy URL or shelf scre
 });
 
 test('closing the reader returns to the sole manga bookshelf entry', () => {
-  assert.match(read('reader-runtime.js'), /function close\(\) \{[\s\S]*location\.replace\('manga\.html'\);/);
+  assert.match(read('reader-runtime.js'), /function close\(\) \{[\s\S]*location\.replace\(bookshelfReturnUrl\);/);
   assert.match(reader, /aria-label="本棚に戻る"/);
 });
 

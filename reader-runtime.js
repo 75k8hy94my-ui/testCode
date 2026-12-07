@@ -10,16 +10,18 @@
       throw new TypeError('reader runtime dependencies are incomplete');
     }
 
+    const bookshelfReturnUrl = target.buildBookshelfReturnUrl?.(location) || 'manga.html';
+
     async function resolve(itemId) {
       const id = String(itemId == null ? '' : itemId).trim();
       if (!id) {
-        location.replace('manga.html');
+        location.replace(bookshelfReturnUrl);
         return null;
       }
       const savedItem = repository.loadItem(id);
       if (savedItem && String(savedItem.id) === id) return { item: savedItem, source: 'saved-items' };
 
-      location.replace('manga.html');
+      location.replace(bookshelfReturnUrl);
       return null;
     }
 
@@ -27,7 +29,7 @@
     function close() {
       if (closing || destroyed) return;
       persistPage();
-      const navigate = () => { if (!destroyed) { destroy(); location.replace('manga.html'); } };
+      const navigate = () => { if (!destroyed) { destroy(); location.replace(bookshelfReturnUrl); } };
       let pending;
       try { pending = repository.flushSync?.(); }
       catch (error) { status('クラウド同期に失敗しました。再度「閉じる」で試してください。' + (error?.message || '')); return false; }
