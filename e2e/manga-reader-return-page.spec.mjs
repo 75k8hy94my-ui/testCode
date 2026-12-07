@@ -69,9 +69,9 @@ test('Browser Back restores the source shelf page, with other URL parameters int
   await expect(page.locator('#bookshelfPageLabel')).toHaveText('3 / 3');
   await page.evaluate(() => window.HomeProfileSPA.renderRoute());
   await expect(page.locator('#bookshelfPageLabel')).toHaveText('3 / 3');
-  // A user-initiated search intentionally starts at the first page.
-  await page.locator('#shelfSearchInput').fill('Pagination test item 50');
-  await expect(page.locator('#bookshelfPageLabel')).toHaveText('1 / 1');
+  // A user-initiated filter change intentionally starts at the first page.
+  await page.locator('#previewWorksToggleBtn').click();
+  await expect(page.locator('#bookshelfPageLabel')).toHaveText('1 / 3');
   await expect(page).toHaveURL(/manga\.html\?mangaReturnFixture=1$/);
 });
 
