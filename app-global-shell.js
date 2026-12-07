@@ -38,12 +38,12 @@
   if (!document.querySelector('link[data-notice-style]')) {
     const style = document.createElement('link');
     style.rel = 'stylesheet';
-    style.href = 'notice-center.css?v=20261207-bell';
+    style.href = 'notice-center.css?v=20261207-notice-header-frame';
     style.dataset.noticeStyle = '1';
     document.head.appendChild(style);
   }
   const noticeScript = document.createElement('script');
-  noticeScript.src = 'notice-center.js?v=20261207-bell';
+  noticeScript.src = 'notice-center.js?v=20261207-notice-header-frame';
   noticeScript.defer = true;
   document.head.appendChild(noticeScript);
 

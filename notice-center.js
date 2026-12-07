@@ -16,6 +16,22 @@
     if (value != null) element.textContent = value;
     return element;
   };
+  function joinHeaderActions(button) {
+    const header = doc.querySelector('#appGlobalHeader, .globalAppHeader, .homeHeader[data-profile-only-header="1"]');
+    const profile = header?.querySelector('[data-profile-menu-trigger], #desktopProfileButton');
+    if (!header || !profile) {
+      button.classList.add('tcNoticeTrigger--floating');
+      return false;
+    }
+    let actions = header.querySelector('.tcHeaderActions');
+    if (!actions) {
+      actions = node('div', 'tcHeaderActions');
+      profile.before(actions);
+    }
+    if (profile.parentElement !== actions) actions.append(profile);
+    actions.insertBefore(button, profile);
+    return true;
+  }
   function setNotice(id, title, body, href, severity = 'warning') {
     notices.set(id, { id, title, body, href, severity });
     render();
@@ -100,6 +116,7 @@
     panel.setAttribute('aria-label', 'お知らせ一覧');
     panel.hidden = true;
     doc.body.append(button, panel);
+    joinHeaderActions(button);
     refresh();
   }
   doc.addEventListener('manga-reader-vpn-status', () => { refresh(); });
