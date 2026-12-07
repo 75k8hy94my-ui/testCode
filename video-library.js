@@ -20,13 +20,51 @@
 
   const state = {
     baseVideos: [], folders: [], meta: {}, query: '', quick: 'all', folderId: '', tag: '', service: '', kind: 'all', sort: 'recent-added', view: 'card', thumbnailSize: 'normal', page: 1, totalPages: 1,
-    excludedDomains: new Set(), seriesSelecting: false, seriesSelected: new Set(), expandedSeries: new Set(),
+    excludedDomains: new Set(), hideUnavailable: false, seriesSelecting: false, seriesSelected: new Set(), expandedSeries: new Set(),
     syncTimer: null, syncRunning: false, syncDirty: false, syncPromise: null, editorSaving: false, editorId: null, sheetMode: null, showHidden: false, customDefinitions: { schemaVersion: 1, properties: {} }, customValues: {}, customFilters: {},
   };
   const dom = {};
   let eventsBound = false;
   let mediaAccess = window.MangaReaderMediaAccess || null;
   let renderedResultsKey = null;
+  let availabilityTimer = null;
+  let availabilityFilteredCount = 0;
+  let needsAvailabilityRender = false;
+  const availability = window.MangaReaderVideoAvailability?.create({
+    documentRef: document,
+    allowed: () => state.hideUnavailable && canReadProtectedData() && isListMounted(),
+    onChange(result) {
+      if (result === 'unavailable') needsAvailabilityRender = true;
+      if (availabilityTimer !== null) return;
+      availabilityTimer = window.setTimeout(() => {
+        availabilityTimer = null;
+        const refresh = needsAvailabilityRender;
+        needsAvailabilityRender = false;
+        if (!state.hideUnavailable || !canReadProtectedData() || !isListMounted()) return;
+        if (refresh) render();
+        else updateAvailabilityStatus();
+      }, 100);
+    },
+  });
+
+  function isAvailabilityCandidate(video) {
+    return !state.meta[video.id]?.virtualPublishedEdit && Data.isDirectVideoUrl(video.url);
+  }
+
+  function updateAvailabilityStatus() {
+    if (!dom.availabilityStatus) return;
+    dom.availabilityStatus.textContent = state.hideUnavailable && canReadProtectedData()
+      ? (availability?.pending() ? 'このページの直リンクを確認中 · ' : '') + '読めない直リンク ' + availabilityFilteredCount + ' 件を非表示'
+      : '';
+  }
+
+  function stopAvailability(clearResults = false) {
+    if (clearResults) availability?.reset();
+    else availability?.review([]);
+    if (availabilityTimer !== null) window.clearTimeout(availabilityTimer);
+    availabilityTimer = null;
+    needsAvailabilityRender = false;
+  }
   let pageAnimation = null;
   let activePage = null;
   let paginationEventsBound = false;
@@ -180,8 +218,9 @@
     state.thumbnailSize = ['small', 'normal', 'large'].includes(prefs.thumbnailSize) ? prefs.thumbnailSize : 'normal';
     state.quick = ['all', 'favorite', 'later', 'watching', 'watched'].includes(prefs.quick) ? prefs.quick : 'all';
     state.kind = ['all', 'direct', 'bookmark'].includes(prefs.kind) ? prefs.kind : 'all';
+    state.hideUnavailable = prefs.hideUnavailable === true;
   }
-  function savePrefs() { writeJson(PREF_KEY, { sort: state.sort, view: state.view, thumbnailSize: state.thumbnailSize, quick: state.quick, kind: state.kind }); }
+  function savePrefs() { writeJson(PREF_KEY, { sort: state.sort, view: state.view, thumbnailSize: state.thumbnailSize, quick: state.quick, kind: state.kind, hideUnavailable: state.hideUnavailable }); }
 
   function loadLibraryState() {
     if (!canReadProtectedData()) {
@@ -299,7 +338,11 @@
   // ordinary rendering. Never allow return navigation to bypass custom filters.
   function filterVisibleVideos(scoped) {
     const visible = Data.filterVideos(scoped, { showHidden: state.showHidden, query: state.query, quick: state.quick === 'all' ? '' : state.quick, folderId: state.folderId, tag: state.tag, service: state.service, kind: state.kind, excludedDomains: [...state.excludedDomains], videoMeta: state.meta, folders: state.folders });
-    return CustomProperties ? visible.filter(video => CustomProperties.matchesFilters(video, state.customDefinitions, state.customValues, Object.values(state.customFilters))) : visible;
+    const matches = CustomProperties ? visible.filter(video => CustomProperties.matchesFilters(video, state.customDefinitions, state.customValues, Object.values(state.customFilters))) : visible;
+    if (!state.hideUnavailable) { availabilityFilteredCount = 0; return matches; }
+    const available = matches.filter(video => !isAvailabilityCandidate(video) || availability?.status(video.url) !== 'unavailable');
+    availabilityFilteredCount = matches.length - available.length;
+    return available;
   }
 
   function baseById(videoId) { return state.baseVideos.find((video) => String(video.id) === String(videoId)) || null; }
@@ -684,6 +727,12 @@
       ? { kind: 'series', id: item.id, expanded: state.expandedSeries.has(item.id),
           videos: item.videos.map(visualVideo), selectionMode: state.seriesSelecting }
       : { kind: 'video', video: visualVideo(item.video) });
+    // Probe the current results page only; untested entries stay visible.
+    if (state.hideUnavailable && canReadProtectedData()) {
+      const candidates = visibleItems.flatMap(item => item.kind === 'series' ? item.videos : [item.video]);
+      availability?.review(candidates.filter(isAvailabilityCandidate).map(video => video.url));
+    } else stopAvailability();
+    updateAvailabilityStatus();
     const resultsKey = JSON.stringify([state.view, state.showHidden, state.page, visibleItems]);
     // Keep loaded thumbnail elements when returning to an unchanged video list.
     if (resultsKey === renderedResultsKey) { acknowledgeReturnIntent(pageModel.items); return; }
@@ -966,6 +1015,7 @@
       const preserveListState = event.detail?.preserveListState;
       if (pageAnimation || !preserveListState) renderedResultsKey = null;
       cancelPageAnimation();
+      stopAvailability(!preserveListState);
       if (preserveListState) return;
       reloadMatches.clear();
       clearDomainFilter();
@@ -997,6 +1047,21 @@
       state.excludedDomains = new Set(Data.videoDomainCounts(effectiveVideos()).map(([domain]) => domain));
     }));
     dom.kind.addEventListener('change', () => { clearReturnIntent(); state.kind = dom.kind.value; state.page = 1; savePrefs(); render(); });
+    dom.hideUnavailable?.addEventListener('click', () => {
+      if (!canReadProtectedData()) return;
+      clearReturnIntent();
+      state.hideUnavailable = !state.hideUnavailable;
+      if (!state.hideUnavailable) stopAvailability(true);
+      state.seriesSelected.clear();
+      state.page = 1;
+      savePrefs();
+      render();
+    });
+    dom.recheckUnavailable?.addEventListener('click', () => {
+      if (!state.hideUnavailable || !canReadProtectedData()) return;
+      stopAvailability(true);
+      render();
+    });
     dom.sort.addEventListener('change', () => { clearReturnIntent(); state.sort = dom.sort.value; savePrefs(); render(); });
     dom.view.addEventListener('click', () => { clearReturnIntent(); state.view = state.view === 'card' ? 'compact' : 'card'; savePrefs(); render(); });
     dom.thumbnailSize.addEventListener('change', () => { state.thumbnailSize = ['small', 'normal', 'large'].includes(dom.thumbnailSize.value) ? dom.thumbnailSize.value : 'normal'; savePrefs(); dom.app.dataset.thumbnailSize = state.thumbnailSize; });
@@ -1021,7 +1086,7 @@
     dom.sheet.addEventListener('click', (event) => { if (event.target === dom.sheet) return; });
     window.addEventListener('online', resumePendingLocalSync);
     document.addEventListener('manga-reader-vpn-status', () => {
-      if (!canReadProtectedData()) { clearDomainFilter(); return; }
+      if (!canReadProtectedData()) { clearDomainFilter(); stopAvailability(true); updateAvailabilityStatus(); return; }
       // Global listeners survive SPA transitions, but detached UI must not redraw.
       if (isListMounted()) render();
       resumePendingLocalSync(); // Encrypted queued sync remains permitted off-route.
@@ -1033,6 +1098,13 @@
     const allowed = canReadProtectedData();
     if (dom.accessNotice) dom.accessNotice.hidden = allowed;
     if (dom.add) dom.add.disabled = !allowed;
+    if (dom.hideUnavailable) {
+      dom.hideUnavailable.disabled = !allowed || !availability;
+      dom.hideUnavailable.setAttribute('aria-pressed', String(state.hideUnavailable));
+      dom.hideUnavailable.classList.toggle('active', state.hideUnavailable);
+    }
+    if (dom.recheckUnavailable) dom.recheckUnavailable.hidden = !(allowed && state.hideUnavailable);
+    if (!allowed) stopAvailability(true);
     if (dom.seriesMode) dom.seriesMode.disabled = !allowed;
     if (!allowed) { clearDomainFilter(); state.seriesSelecting = false; state.seriesSelected.clear(); }
     if (dom.deleteBtn) dom.deleteBtn.disabled = !allowed;

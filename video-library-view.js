@@ -39,6 +39,8 @@
         <select id="videoLibraryTag" aria-label="タグ"><option value="">全タグ</option></select>
         <select id="videoLibraryService" aria-label="サービス"><option value="">全サービス</option></select>
         <select id="videoLibraryKind" aria-label="リンクの種類"><option value="all">すべての種類</option><option value="direct">直リンク動画</option><option value="bookmark">ブックマーク</option></select>
+        <button id="videoLibraryHideUnavailable" class="vl-icon-btn" type="button" aria-pressed="false">読み込めない直リンクを隠す</button>
+        <button id="videoLibraryRecheckUnavailable" class="vl-icon-btn" type="button" hidden>再確認</button>
         <select id="videoLibrarySort" aria-label="並べ替え"></select>
         <button id="videoLibraryView" class="vl-icon-btn" type="button" aria-label="表示形式を切り替え">表示</button>
         <label class="vl-thumbnail-size-label" for="videoLibraryThumbnailSize">サムネイルサイズ <select id="videoLibraryThumbnailSize" aria-label="動画一覧のサムネイルサイズ"><option value="small">小</option><option value="normal">標準</option><option value="large">大</option></select></label>
@@ -58,7 +60,7 @@
         <button id="videoLibrarySeriesRemove" type="button">シリーズから外す</button>
         <button id="videoLibrarySeriesCancel" type="button">キャンセル</button>
       </div>
-      <div class="vl-summary"><span id="videoLibraryCount"></span><span id="videoLibraryStatus" aria-live="polite"></span></div>
+      <div class="vl-summary"><span id="videoLibraryCount"></span><span id="videoLibraryAvailabilityStatus" aria-live="polite"></span><span id="videoLibraryStatus" aria-live="polite"></span></div>
       <p id="videoLibraryAccessNotice" class="vl-access-notice" aria-live="polite" hidden>VPN接続を確認できるまで、動画データの読み込みと追加・編集を停止しています。</p>
       <div id="videoLibraryResults"></div>
       <nav id="videoLibraryPagination" class="bookshelf-pagination vl-pagination" aria-label="動画一覧のページ移動" hidden>
@@ -108,6 +110,9 @@
       section, app, search: document.getElementById('videoLibrarySearch'), quick: document.getElementById('videoLibraryQuick'),
       folder: document.getElementById('videoLibraryFolder'), tag: document.getElementById('videoLibraryTag'), service: document.getElementById('videoLibraryService'), kind: document.getElementById('videoLibraryKind'),
       sort: document.getElementById('videoLibrarySort'), view: document.getElementById('videoLibraryView'), thumbnailSize: document.getElementById('videoLibraryThumbnailSize'), foldersBtn: document.getElementById('videoLibraryFolders'),
+      hideUnavailable: document.getElementById('videoLibraryHideUnavailable'),
+      recheckUnavailable: document.getElementById('videoLibraryRecheckUnavailable'),
+      availabilityStatus: document.getElementById('videoLibraryAvailabilityStatus'),
       domainFilter: document.getElementById('videoLibraryDomainFilter'), domainSummary: document.getElementById('videoLibraryDomainSummary'),
       domainList: document.getElementById('videoLibraryDomains'), domainsAll: document.getElementById('videoLibraryDomainsAll'), domainsNone: document.getElementById('videoLibraryDomainsNone'),
       customFilters: document.getElementById('videoLibraryCustomFilters'),

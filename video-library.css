@@ -35,3 +35,7 @@ html[data-theme="dark"] #videoLibrarySheet{--bg-soft:#10141c;--panel:#161a23;--p
 
 /* Domain visibility is a list filter, not a saved video visibility setting. */
 .vl-domain-filter[hidden]{display:none!important}.vl-domain-actions{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:7px}.vl-domain-actions button:disabled{opacity:.45;cursor:default}.vl-domain-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 12px;max-height: min(26dvh,220px);overflow:auto;padding:0 0 10px}.vl-domain-row{display:flex;align-items:center;gap:8px;min-height:36px;color:var(--text);font-size:13px;cursor:pointer}.vl-domain-row input{flex:0 0 auto;accent-color:var(--accent);width:18px;height:18px}.vl-domain-row span{min-width:0;overflow-wrap:anywhere}
+
+#videoLibraryHideUnavailable[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -2px; font-weight: 700; }
+#videoLibraryRecheckUnavailable[hidden] { display: none; }
+#videoLibraryAvailabilityStatus:empty { display: none; }
