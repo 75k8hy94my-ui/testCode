@@ -32,6 +32,8 @@
   let paginationEventsBound = false;
   let cardRenderer = null;
   let domainOptionsKey = null;
+  const savedMatches = window.history?.state?.videoDomainMatches;
+  const reloadMatches = new Set(Array.isArray(savedMatches) ? savedMatches : []);
   const RETURN_INTENT_KEY = 'testcode.video.returnIntent';
   const RETURN_VIEW_KEY = 'testcode.video.listReturnContext';
   let returnIntent = null;
@@ -454,10 +456,24 @@
     if (dom.domainFilter) { dom.domainFilter.open = false; dom.domainFilter.hidden = true; }
   }
 
+  // Keep reload state on this history entry. Store opaque matches for registered
+  // videos so host names and URLs are not copied into browser history.
+  function domainReloadToken(video, domain) {
+    return Data.stableUrlToken(JSON.stringify([video.id, domain]));
+  }
+
   function applyDomainFilter(change) {
     if (!canReadProtectedData() || !isListMounted()) return;
     clearReturnIntent();
     change();
+    reloadMatches.clear();
+    const matches = [];
+    for (const video of effectiveVideos()) {
+      const domain = Data.deriveService(video.url, '');
+      if (state.excludedDomains.has(domain)) matches.push(domainReloadToken(video, domain));
+    }
+    try { history.replaceState({ ...history.state, videoDomainMatches: matches }, ''); }
+    catch (_) { /* Keep filtering usable if the browser rejects a history update. */ }
     state.page = 1;
     state.seriesSelected.clear();
     render();
@@ -468,6 +484,12 @@
     if (!canReadProtectedData()) { clearDomainFilter(); return; }
     // Always use the complete library, not the already filtered results,
     // so an excluded domain can always be selected again.
+    if (reloadMatches.size) {
+      for (const video of videos) {
+        const domain = Data.deriveService(video.url, '');
+        if (reloadMatches.has(domainReloadToken(video, domain))) state.excludedDomains.add(domain);
+      }
+    }
     const counts = Data.videoDomainCounts(videos);
     const domains = new Set(counts.map(([domain]) => domain));
     for (const domain of state.excludedDomains) {
@@ -912,6 +934,7 @@
       if (pageAnimation || !preserveListState) renderedResultsKey = null;
       cancelPageAnimation();
       if (preserveListState) return;
+      reloadMatches.clear();
       clearDomainFilter();
       state.seriesSelecting = false; state.seriesSelected.clear();
       state.query = '';

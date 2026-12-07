@@ -58,7 +58,7 @@
           await deps.loadScript('video-custom-properties.js?v=20261012-video-custom-properties', 'spaVideoCustomProperties');
           await deps.loadScript('video-custom-property-store.js?v=20261119-video-persistence', 'spaVideoCustomPropertyStore');
           await deps.loadScript('video-library-view.js?v=20261205-domain-filter', 'spaVideoLibraryView');
-          await deps.loadScript('video-library.js?v=20261205-domain-filter', 'spaVideoLibrary');
+          await deps.loadScript('video-library.js?v=20261207-domain-reload', 'spaVideoLibrary');
         })().catch((error) => {
           bootPromise = null;
           throw error;

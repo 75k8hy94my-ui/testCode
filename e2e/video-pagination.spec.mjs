@@ -149,6 +149,11 @@ test('domain visibility toggles multiple registered hosts without modifying vide
   await expect(page.locator('.vl-card')).toHaveCount(3);
   await page.getByRole('checkbox', { name:'alpha.test (2件)', exact:true }).uncheck();
   await expect(page.locator('.vl-card')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.vl-card')).toHaveCount(1);
+  await expect(page.locator('.vl-card[data-video-id="domain-b"]')).toBeVisible();
+  await page.locator('#videoLibraryDomainSummary').click();
+  await expect(page.getByRole('checkbox', { name:'alpha.test (2件)', exact:true })).not.toBeChecked();
   await page.getByRole('button', { name:'すべて非表示', exact:true }).click();
   await expect(page.locator('.vl-card')).toHaveCount(0);
   await page.getByRole('checkbox', { name:'alpha.test (2件)', exact:true }).check();
