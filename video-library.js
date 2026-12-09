@@ -13,7 +13,8 @@
   const PropertyStore = window.MangaReaderVideoCustomPropertyStore;
   const CustomProperties = window.MangaReaderVideoCustomProperties;
   const PREF_KEY = 'mangaReaderVideoLibraryView';
-  const PROTECTED_DATA_KEYS = new Set([VIDEO_KEY, FOLDER_KEY, META_KEY]);
+  const DOMAIN_KEY = 'mangaReaderVideoDomainVisibility';
+  const PROTECTED_DATA_KEYS = new Set([VIDEO_KEY, FOLDER_KEY, META_KEY, DOMAIN_KEY]);
   const SORT_LABELS = {
     'recent-added': '最近追加', oldest: '古い順', 'recent-opened': '最近開いた', 'most-opened': 'よく開く', title: 'タイトル'
   };
@@ -231,6 +232,7 @@
       state.customValues = {};
       return;
     }
+    state.excludedDomains = new Set(Object.entries(readDomainVisibility()).filter(([, visible]) => !visible).map(([domain]) => domain));
     const rawVideos = readJson(VIDEO_KEY, []);
     state.baseVideos = Array.isArray(rawVideos) ? rawVideos : [];
     state.folders = Data.normalizeFolders(readJson(FOLDER_KEY, []));
@@ -537,18 +539,37 @@
     return Data.stableUrlToken(JSON.stringify([video.id, domain]));
   }
 
+  function readDomainVisibility() {
+    const value = readJson(DOMAIN_KEY, {});
+    return window.MangaVaultPayload?.normalizeVideoDomainVisibility?.(value) || {};
+  }
+
+  function persistDomainVisibility(value) {
+    try {
+      if (!markLocalChangesPending() || !writeJson(DOMAIN_KEY, value)) throw new Error('domain preference write failed');
+      scheduleVaultSync();
+      return true;
+    } catch (_) {
+      setStatus('ドメインの絞り込みを保存できませんでした。', true);
+      return false;
+    }
+  }
+
   function applyDomainFilter(change) {
     if (!canReadProtectedData() || !isListMounted()) return;
-    clearReturnIntent();
+    const saved = readDomainVisibility();
+    const before = new Set(Object.entries(saved).filter(([, visible]) => !visible).map(([domain]) => domain));
+    state.excludedDomains = new Set(before);
     change();
-    reloadMatches.clear();
-    const matches = [];
-    for (const video of effectiveVideos()) {
-      const domain = Data.deriveService(video.url, '');
-      if (state.excludedDomains.has(domain)) matches.push(domainReloadToken(video, domain));
+    for (const domain of new Set([...before, ...state.excludedDomains])) {
+      const visible = !state.excludedDomains.has(domain);
+      // Keep explicit show values so a re-enable is a sync edit, not an
+      // ambiguous deletion that an older client could fill from its baseline.
+      if (visible !== !before.has(domain)) saved[domain] = visible;
     }
-    try { history.replaceState({ ...history.state, videoDomainMatches: matches }, ''); }
-    catch (_) { /* Keep filtering usable if the browser rejects a history update. */ }
+    if (!persistDomainVisibility(saved)) { render(); return; }
+    clearReturnIntent();
+    reloadMatches.clear();
     state.page = 1;
     state.seriesSelected.clear();
     render();
@@ -557,23 +578,22 @@
   function renderDomainFilters(videos) {
     if (!dom.domainList) return;
     if (!canReadProtectedData()) { clearDomainFilter(); return; }
-    // Always use the complete library, not the already filtered results,
-    // so an excluded domain can always be selected again.
-    if (reloadMatches.size) {
+    // Upgrade an existing page's old opaque history filters once, without
+    // copying host names or URLs into navigation history.
+    if (reloadMatches.size && Object.keys(readDomainVisibility()).length === 0) {
       for (const video of videos) {
         const domain = Data.deriveService(video.url, '');
         if (reloadMatches.has(domainReloadToken(video, domain))) state.excludedDomains.add(domain);
       }
+      if (state.excludedDomains.size && persistDomainVisibility(Object.fromEntries(
+          [...state.excludedDomains].map((domain) => [domain, false])))) reloadMatches.clear();
     }
     const counts = Data.videoDomainCounts(videos);
-    const domains = new Set(counts.map(([domain]) => domain));
-    for (const domain of state.excludedDomains) {
-      if (!domains.has(domain)) state.excludedDomains.delete(domain);
-    }
+    const excludedCount = counts.filter(([domain]) => state.excludedDomains.has(domain)).length;
     dom.domainFilter.hidden = !counts.length;
-    dom.domainSummary.textContent = 'ドメインで絞り込む（' + (counts.length - state.excludedDomains.size) + ' / ' + counts.length + ' 表示）';
+    dom.domainSummary.textContent = 'ドメインで絞り込む（' + (counts.length - excludedCount) + ' / ' + counts.length + ' 表示）';
     dom.domainsAll.disabled = !state.excludedDomains.size;
-    dom.domainsNone.disabled = !counts.length || state.excludedDomains.size === counts.length;
+    dom.domainsNone.disabled = !counts.length || excludedCount === counts.length;
     const key = JSON.stringify(counts);
     if (key !== domainOptionsKey) {
       domainOptionsKey = key;
@@ -1044,7 +1064,7 @@
     dom.service.addEventListener('change', () => { clearReturnIntent(); state.service = dom.service.value; render(); });
     dom.domainsAll?.addEventListener('click', () => applyDomainFilter(() => state.excludedDomains.clear()));
     dom.domainsNone?.addEventListener('click', () => applyDomainFilter(() => {
-      state.excludedDomains = new Set(Data.videoDomainCounts(effectiveVideos()).map(([domain]) => domain));
+      Data.videoDomainCounts(effectiveVideos()).forEach(([domain]) => state.excludedDomains.add(domain));
     }));
     dom.kind.addEventListener('change', () => { clearReturnIntent(); state.kind = dom.kind.value; state.page = 1; savePrefs(); render(); });
     dom.hideUnavailable?.addEventListener('click', () => {
@@ -1085,6 +1105,10 @@
     dom.createFolder.addEventListener('click', createFolder); dom.newFolder.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); createFolder(); } });
     dom.sheet.addEventListener('click', (event) => { if (event.target === dom.sheet) return; });
     window.addEventListener('online', resumePendingLocalSync);
+    document.addEventListener('manga-vault-payload-applied', refreshFromStorage);
+    window.addEventListener('storage', (event) => {
+      if (event.key === DOMAIN_KEY) refreshFromStorage();
+    });
     document.addEventListener('manga-reader-vpn-status', () => {
       if (!canReadProtectedData()) { clearDomainFilter(); stopAvailability(true); updateAvailabilityStatus(); return; }
       // Global listeners survive SPA transitions, but detached UI must not redraw.

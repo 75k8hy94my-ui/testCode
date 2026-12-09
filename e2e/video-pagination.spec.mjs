@@ -162,3 +162,54 @@ test('domain visibility toggles multiple registered hosts without modifying vide
   await expect(page.locator('.vl-card')).toHaveCount(3);
   expect(await page.evaluate(() => localStorage.getItem('mangaReaderVideos'))).toBe(original);
 });
+
+test('domain preferences carry over to a second independent browser through the vault payload', async ({ browser, page }) => {
+  const first = page.context();
+  const second = await browser.newContext();
+  const videos = [
+    { id:'synced-a', title:'Alpha', url:'https://alpha.test/a', addedAt:1 },
+    { id:'synced-b', title:'Beta', url:'https://beta.test/b', addedAt:2 },
+  ];
+  async function openGuest(context, tab) {
+    await context.route(/supabase\.co|\/auth\/v1\/|\/rest\/v1\//i, route => route.abort());
+    await tab.goto('index.html');
+    await tab.getByRole('button', { name: 'ログインせずに使う' }).click();
+    await tab.goto('video.html');
+    await expect(tab.locator('#videoLibraryApp')).toBeVisible();
+  }
+  try {
+    await openGuest(first, page);
+    await page.evaluate(entries => {
+      localStorage.setItem('mangaReaderVideos', JSON.stringify(entries));
+      window.MangaReaderVideoLibrary.refreshFromStorage();
+    }, videos);
+    await page.locator('#videoLibraryDomainSummary').click();
+    await page.locator('#videoLibraryDomains input[value="alpha.test"]').uncheck();
+    await expect(page.locator('.vl-card')).toHaveCount(1);
+    const snapshot = await page.evaluate(() => window.MangaVaultPayload.buildFromLocalStorage());
+    expect(snapshot.videoDomainVisibility).toEqual({ 'alpha.test': false });
+
+    const other = await second.newPage();
+    await openGuest(second, other);
+    await other.evaluate(payload => {
+      window.MangaVaultPayload.applyToLocalStorage(payload);
+      document.dispatchEvent(new CustomEvent('manga-vault-payload-applied'));
+    }, snapshot);
+    await expect(other.locator('.vl-card')).toHaveCount(1);
+    await expect(other.locator('.vl-card[data-video-id="synced-b"]')).toBeVisible();
+
+    await other.locator('#videoLibraryDomainSummary').click();
+    await other.locator('#videoLibraryDomains input[value="alpha.test"]').check();
+    await expect(other.locator('.vl-card')).toHaveCount(2);
+    const updated = await other.evaluate(() => window.MangaVaultPayload.buildFromLocalStorage());
+    expect(updated.videoDomainVisibility).toEqual({ 'alpha.test': true });
+    await page.evaluate(payload => {
+      window.MangaVaultPayload.applyToLocalStorage(payload);
+      document.dispatchEvent(new CustomEvent('manga-vault-payload-applied'));
+    }, updated);
+    await expect(page.locator('.vl-card')).toHaveCount(2);
+    expect(updated.videos).toEqual(videos);
+  } finally {
+    await second.close();
+  }
+});
