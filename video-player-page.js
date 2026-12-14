@@ -244,6 +244,30 @@
   heading.addEventListener('blur', saveTitle);
   const frame = document.createElement('div'); frame.className = 'videoPlayerFrame'; frame.style.height = 'min(540px, calc(100svh - 150px))'; frame.style.minHeight = '240px';
   const sourceUrl = normalized.url || base.url || '';
+  const linkHealth = window.MangaReaderVideoAvailability;
+  const linkCheck = new AbortController();
+  windowCleanups.push(() => linkCheck.abort());
+  let linkChecked = false;
+  async function checkOpenedLink() {
+    const allowed = () => canReadProtectedData() && !linkCheck.signal.aborted;
+    if (publishedEdit || !linkHealth || !allowed() || linkChecked) return;
+    linkChecked = true;
+    try {
+      const result = await linkHealth.probe(sourceUrl, { signal: linkCheck.signal });
+      if (result !== 'broken' || !allowed()) return;
+      const moved = await linkHealth.fileBrokenLinks([{ id, url: sourceUrl, result }], { allowed });
+      if (!allowed()) return;
+      if (moved) {
+        if (!window.TestCodeGuest?.isActive()) resumePendingLocalSync();
+        const message = document.createElement('small');
+        message.setAttribute('role', 'status');
+        message.textContent = '「リンク切れ」フォルダに移動しました。';
+        info.append(message);
+      }
+    } catch (error) {
+      if (allowed()) setSyncStatus(error.message || 'リンク切れフォルダに保存できませんでした。', true);
+    }
+  }
   const MP4 = window.MangaReaderVideoVirtualEdit;
   if (MP4 && (MP4.isMp4Url(sourceUrl) || publishedEdit)) {
     const virtualEdit = document.createElement('a');
@@ -357,6 +381,7 @@
           if (!active || abortController.signal.aborted) return;
           feedback.setAttribute('role', 'alert');
           feedback.textContent = 'TS動画を再生できません：' + error.message;
+          void checkOpenedLink();
         }
       })();
     } else {
@@ -371,6 +396,7 @@
       if (window.TestCodeVideoLoading) {
         windowCleanups.push(window.TestCodeVideoLoading.attach(video, frame));
       }
+      video.addEventListener('error', () => void checkOpenedLink(), { once: true });
       video.src = sourceUrl;
       const cleanupRotation = installPlaybackRotation(video);
       windowCleanups.push(cleanupRotation);
@@ -398,6 +424,7 @@
   }
   else if (base.a && base.b && base.a !== 'url') { const iframe = document.createElement('iframe'); iframe.src = 'https://www.' + base.a + '.com/embed/' + base.b; iframe.title = window.TestCodeVideoPlaybackPrivacy?.getSettings()?.maskMetadata ? '動画' : title; listenWindow('testcode-video-playback-privacy-change', () => { iframe.title = window.TestCodeVideoPlaybackPrivacy?.getSettings()?.maskMetadata ? '動画' : title; }); iframe.allowFullscreen = true; frame.append(iframe); }
   else { const link = document.createElement('a'); link.className = 'glassBtn'; link.href = sourceUrl || '#'; link.target = '_blank'; link.rel = 'noopener'; link.textContent = '元ページを開く'; frame.append(link); }
+  if (!publishedEdit && !directVideo && !tsSequence) void checkOpenedLink();
 
   const markerList = document.createElement('div'); markerList.className = 'videoPlayerMarkerList'; markerList.innerHTML = '<h3>登録した秒数</h3><div class="videoMarkerList"></div>';
   const markerItems = markerList.querySelector('.videoMarkerList');

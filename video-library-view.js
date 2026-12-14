@@ -39,8 +39,7 @@
         <select id="videoLibraryTag" aria-label="タグ"><option value="">全タグ</option></select>
         <select id="videoLibraryService" aria-label="サービス"><option value="">全サービス</option></select>
         <select id="videoLibraryKind" aria-label="リンクの種類"><option value="all">すべての種類</option><option value="direct">直リンク動画</option><option value="bookmark">ブックマーク</option></select>
-        <button id="videoLibraryHideUnavailable" class="vl-icon-btn" type="button" aria-pressed="false">読み込めない直リンクを隠す</button>
-        <button id="videoLibraryRecheckUnavailable" class="vl-icon-btn" type="button" hidden>再確認</button>
+        <button id="videoLibraryCheckLinks" class="vl-icon-btn" type="button">リンク切れを一括確認</button>
         <select id="videoLibrarySort" aria-label="並べ替え"></select>
         <button id="videoLibraryView" class="vl-icon-btn" type="button" aria-label="表示形式を切り替え">表示</button>
         <label class="vl-thumbnail-size-label" for="videoLibraryThumbnailSize">サムネイルサイズ <select id="videoLibraryThumbnailSize" aria-label="動画一覧のサムネイルサイズ"><option value="small">小</option><option value="normal">標準</option><option value="large">大</option></select></label>
@@ -110,8 +109,7 @@
       section, app, search: document.getElementById('videoLibrarySearch'), quick: document.getElementById('videoLibraryQuick'),
       folder: document.getElementById('videoLibraryFolder'), tag: document.getElementById('videoLibraryTag'), service: document.getElementById('videoLibraryService'), kind: document.getElementById('videoLibraryKind'),
       sort: document.getElementById('videoLibrarySort'), view: document.getElementById('videoLibraryView'), thumbnailSize: document.getElementById('videoLibraryThumbnailSize'), foldersBtn: document.getElementById('videoLibraryFolders'),
-      hideUnavailable: document.getElementById('videoLibraryHideUnavailable'),
-      recheckUnavailable: document.getElementById('videoLibraryRecheckUnavailable'),
+      checkLinks: document.getElementById('videoLibraryCheckLinks'),
       availabilityStatus: document.getElementById('videoLibraryAvailabilityStatus'),
       domainFilter: document.getElementById('videoLibraryDomainFilter'), domainSummary: document.getElementById('videoLibraryDomainSummary'),
       domainList: document.getElementById('videoLibraryDomains'), domainsAll: document.getElementById('videoLibraryDomainsAll'), domainsNone: document.getElementById('videoLibraryDomainsNone'),

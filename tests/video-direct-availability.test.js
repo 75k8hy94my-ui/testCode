@@ -1,65 +1,43 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { create } = require('../video-direct-availability.js');
+const { probe, scan, moveToBrokenFolder } = require('../video-direct-availability.js');
 
-function fixture() {
-  const videos = [], changes = [], tasks = new Map();
-  let id = 0, allowed = true;
-  const probe = create({
-    documentRef: { createElement() {
-      const video = { load() {}, removeAttribute() { delete this.src; } };
-      videos.push(video);
-      return video;
-    } },
-    allowed: () => allowed,
-    onChange: status => changes.push(status),
-    setTimeout: fn => { tasks.set(++id, fn); return id; },
-    clearTimeout: key => tasks.delete(key),
-  });
-  return { probe, videos, changes, tasks, block: () => { allowed = false; } };
-}
-
-test('only native media failures hide direct video; timeouts, aborted and network errors remain unknown', () => {
-  const { probe, videos, changes, tasks } = fixture();
-  const paths = ['bad', 'good', 'network', 'slow'].map(x => 'https://example.test/' + x + '.mp4');
-  probe.review(paths);
-  assert.equal(videos.length, 2);
-  assert.equal(videos[0].crossOrigin, undefined);
-  assert.equal(videos[0].preload, 'metadata');
-  videos[0].error = { code: 4 }; videos[0].onerror();
-  videos[1].videoWidth = 16; videos[1].onloadedmetadata();
-  videos[2].error = { code: 2 }; videos[2].onerror();
-  [...tasks.values()][0]();
-  assert.deepEqual(paths.map(probe.status), ['unavailable', 'available', 'unknown', 'unknown']);
-  assert.deepEqual(changes, ['unavailable', 'available', 'unknown', 'unknown']);
+test('only explicit not-found or gone is broken; delays, CORS, permissions and HTML are inconclusive', async () => {
+  const u = 'https://media.example/movie.mp4#t=3';
+  for (const [status, expected] of [[404,'broken'],[410,'broken'],[403,'unknown'],[429,'unknown'],[500,'unknown'],[200,'unknown']]) {
+    assert.equal(await probe(u, { fetch: async (url, options) => {
+      assert.equal(url, 'https://media.example/movie.mp4');
+      assert.equal(options.method, 'GET');
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      return { status, ok: status === 200, headers: new Headers({'content-type':'text/html'}) };
+    }}), expected);
+  }
+  assert.equal(await probe(u,{fetch:async()=>{throw new TypeError('CORS');}}),'unknown');
+  assert.equal(await probe(u,{timeoutMs:5,fetch:()=>new Promise(()=>{})}),'unknown');
+  assert.equal(await probe(u,{timeoutMs:100,fetch:async()=>{await new Promise(r=>setTimeout(r,15));return new Response(null,{status:206,headers:{'content-type':'video/mp4'}});}}),'reachable');
 });
 
-test('moving away, disabling permission, or rechecking invalidates pending work', () => {
-  const { probe, videos, block } = fixture();
-  const a = 'https://example.test/a.mp4', b = 'https://example.test/b.webm';
-  probe.review([a, b, 'blob:do-not-probe']);
-  const late = videos[0].onerror;
-  probe.review([b]);
-  late();
-  assert.equal(probe.status(a), undefined);
-  assert.equal(probe.pending(), 1);
-  const blocked = videos[1].onloadedmetadata;
-  block(); probe.review([b]);
-  blocked();
-  assert.equal(probe.status(b), undefined);
-  assert.equal(probe.pending(), 0);
-  probe.reset();
+test('batch checks each distinct URL once and waits for the whole list', async () => {
+  const videos=[{id:'1',url:'https://a.example/a.mp4'},{id:'2',url:'https://a.example/a.mp4'},{id:'3',url:'https://a.example/b.mp4'}];
+  const calls=[];
+  const results=await scan(videos, {check:async url=>{calls.push(url);return url.endsWith('a.mp4')?'broken':'unknown';}});
+  assert.equal(calls.length,2);
+  assert.deepEqual(results.map(x=>[x.id,x.result]),[['1','broken'],['2','broken'],['3','unknown']]);
+  const controller=new AbortController(); controller.abort();
+  assert.deepEqual(await scan(videos,{signal:controller.signal,check:async()=>assert.fail('cancelled')}),[]);
 });
 
-test('TS sequences use only a HEAD against the first segment without sending fragments', async () => {
-  const calls = [];
-  const probe = create({ fetch: async (url, opts) => {
-    calls.push([url, opts.method]);
-    return { status: 410, ok: false };
-  } });
-  const url = 'https://example.test/a/001.ts#ts=1-6';
-  probe.review([url]);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, [['https://example.test/a/001.ts', 'HEAD']]);
-  assert.equal(probe.status(url), 'unavailable');
+test('moves only still-current broken records, keeps other data and avoids duplicate folders', () => {
+  const videos=[{id:'a',url:'https://a.example/a.mp4'},{id:'b',url:'https://a.example/new.mp4'}];
+  const meta={a:{folderId:'old',memo:'keep',hidden:true},b:{title:'B'}};
+  const evidence=[{id:'a',url:videos[0].url,result:'broken'},{id:'b',url:'https://a.example/old.mp4',result:'broken'}];
+  const input={videos,meta,folders:[{id:'old',name:'前のフォルダ'},{id:'existing',name:'リンク切れ'}],evidence,now:10};
+  const r=moveToBrokenFolder(input);
+  assert.equal(r.moved,1);
+  assert.equal(r.folders.length,2);
+  assert.deepEqual(r.meta.a,{folderId:'existing',memo:'keep',hidden:true,updatedAt:10});
+  assert.equal(r.meta.b,meta.b);
+  assert.equal(meta.a.folderId,'old');
+  assert.equal(moveToBrokenFolder({...input,meta:r.meta}).moved,0);
 });

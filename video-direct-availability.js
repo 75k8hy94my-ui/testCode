@@ -1,99 +1,112 @@
 (function (root) {
   'use strict';
-  // Read only media metadata. A cached image, pixel/CORS denial, network
-  // interruption, or timeout alone is not a verdict about the video.
-  function create(options = {}) {
-    const doc = options.documentRef || root.document;
-    const setTimer = options.setTimeout || root.setTimeout.bind(root);
-    const clearTimer = options.clearTimeout || root.clearTimeout.bind(root);
-    const fetcher = options.fetch || root.fetch?.bind(root);
-    const timeoutMs = options.timeoutMs || 10000;
-    const concurrency = Math.max(1, options.concurrency || 2);
-    const allowed = options.allowed || (() => true);
-    const onChange = options.onChange || (() => {});
-    const settled = new Map();
-    const active = new Map();
-    let wanted = new Set();
-
-    function pump() {
-      if (!allowed()) return;
-      for (const url of wanted) {
-        if (active.size >= concurrency) break;
-        if (active.has(url) || settled.has(url)) continue;
-        start(url);
-      }
+  const folderName = 'リンク切れ';
+  const folderId = 'vf-broken-links';
+  async function probe(value, { signal, timeoutMs = 15000, fetch = root.fetch?.bind(root) } = {}) {
+    let url;
+    try { url = new URL(value); } catch (_) { return 'unknown'; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || !fetch ||
+        signal?.aborted || root.navigator?.onLine === false) return 'unknown';
+    url.hash = '';
+    const controller = new AbortController();
+    let timer, cancel;
+    const deadline = new Promise(resolve => {
+      cancel = () => { resolve('unknown'); controller.abort(); };
+      timer = setTimeout(cancel, timeoutMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
+    try {
+      const request = Promise.resolve().then(() => fetch(url.href, {
+        method: 'GET', headers: { Range: 'bytes=0-0' }, credentials: 'omit',
+        redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal,
+      })).then(response => {
+        response.body?.cancel().catch(() => {});
+        if (controller.signal.aborted || response.redirected) return 'unknown';
+        if (response.status === 404 || response.status === 410) return 'broken';
+        const type = response.headers?.get('content-type') || '';
+        return response.ok && /^(video\/|audio\/|application\/(?:octet-stream|vnd\.apple\.mpegurl|x-mpegurl)\b)/i.test(type)
+          ? 'reachable' : 'unknown';
+      }).catch(() => 'unknown');
+      return await Promise.race([request, deadline]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
     }
-
-    function start(url) {
-      let media, controller, timer;
-      let ended = false;
-      const finish = (result) => {
-        if (ended) return;
-        ended = true;
-        active.delete(url);
-        clearTimer(timer);
-        controller?.abort();
-        if (media) {
-          media.onloadedmetadata = null;
-          media.onerror = null;
-          media.removeAttribute('src');
-          try { media.load(); } catch (_) {}
-        }
-        if (result && allowed() && wanted.has(url)) {
-          settled.set(url, result);
-          // Limit session-only memory for very large libraries.
-          if (settled.size > 1600) settled.delete(settled.keys().next().value);
-          onChange(result);
-        }
-        pump();
-      };
-      active.set(url, () => finish(null));
-      timer = setTimer(() => finish('unknown'), timeoutMs);
-      if (/\/\d+\.ts(?:[?#]|$)/i.test(url)) {
-        // These use the app's HLS TS-sequence player, not native video src.
-        // A HEAD rejection/CORS failure is inconclusive; 404/410 is definitive.
-        if (!fetcher || typeof root.AbortController !== 'function') { finish('unknown'); return; }
-        controller = new root.AbortController();
-        const segment = new URL(url); segment.hash = '';
-        Promise.resolve().then(() => fetcher(segment.href, { method: 'HEAD', cache: 'no-store', signal: controller.signal })).then(response => {
-          const type = response.headers?.get('content-type') || '';
-          if (response.status === 404 || response.status === 410 ||
-            (response.ok && /^(?:text\/html|application\/json)\b/i.test(type))) finish('unavailable');
-          else finish(response.ok ? 'available' : 'unknown');
-        }, () => finish('unknown'));
-        return;
-      }
-      try {
-        media = doc.createElement('video');
-        media.preload = 'metadata';
-        media.muted = true;
-        media.playsInline = true;
-        // Deliberately do not set crossOrigin or seek/capture a thumbnail.
-        media.onloadedmetadata = () => finish(media.videoWidth > 0 ? 'available' : 'unknown');
-        media.onerror = () => {
-          const code = media.error?.code;
-          finish(root.navigator?.onLine !== false && (code === 3 || code === 4) ? 'unavailable' : 'unknown');
-        };
-        media.src = url;
-        media.load();
-      } catch (_) { finish('unknown'); }
-    }
-
-    function review(urls) {
-      wanted = new Set(allowed() ? urls.filter(url => /^https?:\/\//i.test(url)) : []);
-      for (const [url, cancel] of active) if (!wanted.has(url)) cancel();
-      pump();
-    }
-
-    function reset() {
-      wanted = new Set();
-      active.forEach(cancel => cancel());
-      settled.clear();
-    }
-    return { review, reset, status: url => settled.get(url), pending: () => active.size };
   }
 
-  const api = Object.freeze({ create });
+  async function scan(videos, { signal, check = probe, onProgress = () => {} } = {}) {
+    const groups = new Map();
+    for (const { id, url } of videos) {
+      if (!groups.has(url)) groups.set(url, []);
+      groups.get(url).push(id);
+    }
+    const queue = Array.from(groups);
+    const results = new Map();
+    let cursor = 0, processed = 0;
+    async function worker() {
+      while (!signal?.aborted && cursor < queue.length) {
+        const [url, ids] = queue[cursor++];
+        const result = await check(url, { signal });
+        if (signal?.aborted) return;
+        results.set(url, result);
+        processed += ids.length;
+        onProgress(processed, videos.length);
+      }
+    }
+    await Promise.all([worker(), worker()]);
+    return signal?.aborted ? [] : videos.map(({id,url}) => ({ id, url, result: results.get(url) }));
+  }
+
+  function moveToBrokenFolder({ videos, folders, meta, evidence, now = Date.now() }) {
+    const current = new Map(videos.map(v => [String(v.id), v]));
+    const candidates = new Set();
+    for (const { id, url, result } of evidence) {
+      const video = current.get(String(id));
+      if (result === 'broken' && video?.url === url && !meta[id]?.virtualPublishedEdit) candidates.add(String(id));
+    }
+    if (!candidates.size) return { folders, meta, moved: 0 };
+    let folder = folders.find(f => f.name === folderName);
+    if (!folder) {
+      let id = folderId, suffix = 1;
+      while (folders.some(f => f.id === id)) id = folderId + '-' + suffix++;
+      folder = { id, name: folderName, createdAt: now };
+      folders = [...folders, folder];
+    }
+    meta = { ...meta };
+    let moved = 0;
+    for (const id of candidates) {
+      if (meta[id]?.folderId === folder.id) continue;
+      meta[id] = { ...meta[id], folderId: folder.id, updatedAt: now };
+      moved++;
+    }
+    return { folders, meta, moved };
+  }
+
+  async function fileBrokenLinks(evidence, { allowed }) {
+    if (!allowed() || !evidence.some(item => item.result === 'broken')) return 0;
+    const storage = root.MangaReaderStorage;
+    const data = root.MangaReaderVideoData;
+    const keys = ['mangaReaderVideos', 'mangaReaderVideoFolders', 'mangaReaderVideoMeta'];
+    return storage.withWriteLock(() => {
+      if (!allowed()) return 0;
+      const before = storage.snapshot(keys);
+      const folders = data.normalizeFolders(JSON.parse(before.get(keys[1]) ?? '[]'));
+      const meta = JSON.parse(before.get(keys[2]) ?? '{}');
+      if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('動画情報を読み込めませんでした。');
+      const videos = JSON.parse(before.get(keys[0]) ?? '[]').map(base => data.normalizeVideo({
+        ...base, ...meta[base.id], id: base.id, a: base.a, b: base.b, addedAt: base.addedAt,
+      }));
+      const next = moveToBrokenFolder({ videos, folders, meta, evidence });
+      if (!next.moved) return 0;
+      if (!root.TestCodeGuest?.isActive() && root.MangaVault?.markLocalChangesPending?.() !== true) {
+        throw new Error('未同期状態を記録できなかったため、動画は移動していません。');
+      }
+      storage.writeBatch(before, [[keys[1], next.folders], [keys[2], next.meta]]);
+      return next.moved;
+    });
+  }
+
+  const api = Object.freeze({ probe, scan, moveToBrokenFolder, fileBrokenLinks });
   root.MangaReaderVideoAvailability = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
