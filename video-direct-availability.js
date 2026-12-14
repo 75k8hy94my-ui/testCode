@@ -34,7 +34,65 @@
     }
   }
 
-  async function scan(videos, { signal, check = probe, onProgress = () => {} } = {}) {
+  function probeNative(url, { signal, documentRef = root.document, nativeTimeoutMs = 10000 } = {}) {
+    if (!documentRef || signal?.aborted) return Promise.resolve('unknown');
+    return new Promise(resolve => {
+      let media, timer, finished = false;
+      const finish = (result = 'unknown') => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        if (media) {
+          media.onloadedmetadata = media.onerror = null;
+          media.removeAttribute('src');
+          try { media.load(); } catch (_) {}
+        }
+        resolve(result);
+      };
+      const cancel = () => finish();
+      try {
+        media = documentRef.createElement('video');
+        media.preload = 'metadata';
+        media.muted = true;
+        media.playsInline = true;
+        // Like the player, do not request CORS access or inspect media bytes.
+        media.onloadedmetadata = () => finish(media.videoWidth > 0 ? 'reachable' : 'unknown');
+        media.onerror = cancel;
+        signal?.addEventListener('abort', cancel, { once: true });
+        timer = setTimeout(cancel, nativeTimeoutMs);
+        media.src = url;
+        media.load();
+      } catch (_) { finish(); }
+    });
+  }
+
+  async function checkLink(value, options = {}) {
+    let url;
+    try { url = new URL(value); } catch (_) { return 'unknown'; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password ||
+        options.signal?.aborted || root.navigator?.onLine === false) return 'unknown';
+    if (!/\.(mp4|webm|ogg|ogv|m4v|mov)$/i.test(url.pathname)) return probe(value, options);
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    options.signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      const args = { ...options, signal: controller.signal };
+      const requests = [probeNative(value, args), probe(value, args)];
+      // Finish immediately on affirmative evidence. The media check can succeed
+      // even after fetch fails, or contradict a cookie-less 404.
+      const success = Promise.race(requests.map(p => p.then(result =>
+        result === 'reachable' ? result : new Promise(() => {}))));
+      const result = await Promise.race([success, Promise.all(requests).then(results =>
+        results.includes('broken') ? 'broken' : 'unknown')]);
+      return options.signal?.aborted ? 'unknown' : result;
+    } finally {
+      options.signal?.removeEventListener('abort', cancel);
+      cancel();
+    }
+  }
+
+  async function scan(videos, { signal, check = checkLink, onProgress = () => {} } = {}) {
     const groups = new Map();
     for (const { id, url } of videos) {
       if (!groups.has(url)) groups.set(url, []);
@@ -106,7 +164,7 @@
     });
   }
 
-  const api = Object.freeze({ probe, scan, moveToBrokenFolder, fileBrokenLinks });
+  const api = Object.freeze({ probe, checkLink, scan, moveToBrokenFolder, fileBrokenLinks });
   root.MangaReaderVideoAvailability = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

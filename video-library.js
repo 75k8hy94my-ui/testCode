@@ -63,7 +63,8 @@
       if (moved) { refreshFromStorage(); scheduleVaultSync(); }
       const count = result => evidence.filter(v => v.result === result).length;
       message = 'リンク切れ ' + count('broken') + '件（移動 ' + moved + '件）・応答あり '
-        + count('reachable') + '件・判定できず ' + count('unknown') + '件';
+        + count('reachable') + '件・確認不可 ' + count('unknown') + '件';
+      if (count('unknown')) message += '（配信元の制限・通信待ち等。移動していません）';
     } catch (error) {
       if (allowed()) message = error.message || '一括確認の結果を保存できませんでした。';
     } finally {

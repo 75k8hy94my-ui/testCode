@@ -41,3 +41,33 @@ test('moves only still-current broken records, keeps other data and avoids dupli
   assert.equal(meta.a.folderId,'old');
   assert.equal(moveToBrokenFolder({...input,meta:r.meta}).moved,0);
 });
+
+test('batch recognizes metadata on a cross-origin direct video even when HTTP headers cannot be read', async () => {
+  const { checkLink } = require('../video-direct-availability.js');
+  let media, released = false;
+  const documentRef = { createElement: () => (media = {
+    videoWidth: 320,
+    load() { if (this.src) queueMicrotask(() => this.onloadedmetadata?.()); },
+    removeAttribute() { this.src = ''; released = true; },
+  }) };
+  const result = await checkLink('https://media.example/cors.mp4', {
+    documentRef,
+    fetch: async () => { throw new TypeError('CORS blocked'); },
+  });
+  assert.equal(result,'reachable');
+  assert.equal(released,true);
+  assert.equal(media.crossOrigin,undefined);
+});
+
+test('native failure alone is not a broken verdict, but explicit HTTP 410 still is', async () => {
+  const { checkLink } = require('../video-direct-availability.js');
+  const documentRef = { createElement: () => ({
+    error: { code: 4 },
+    load() { if (this.src) queueMicrotask(() => this.onerror?.()); },
+    removeAttribute() { this.src = ''; },
+  }) };
+  const url = 'https://media.example/no-such.mp4';
+  for (const [status, expected] of [[403,'unknown'],[410,'broken']]) {
+    assert.equal(await checkLink(url, { documentRef, fetch: async () => ({status}) }),expected);
+  }
+});

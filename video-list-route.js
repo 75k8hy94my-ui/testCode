@@ -34,7 +34,7 @@
         if (!existing) {
           link.id = 'videoLibraryStyles';
           link.rel = 'stylesheet';
-          link.href = 'video-library.css?v=20261215-broken-folder';
+          link.href = 'video-library.css?v=20261215-link-health-native';
           documentRef.head.appendChild(link);
         }
       }).catch((error) => { stylesheetPromise = null; throw error; });
@@ -57,9 +57,9 @@
           await deps.loadScript('video-card.js?v=20261026-url-bookmarks', 'spaVideoCard');
           await deps.loadScript('video-custom-properties.js?v=20261012-video-custom-properties', 'spaVideoCustomProperties');
           await deps.loadScript('video-custom-property-store.js?v=20261119-video-persistence', 'spaVideoCustomPropertyStore');
-          await deps.loadScript('video-direct-availability.js?v=20261215-broken-folder', 'spaVideoDirectAvailability');
-          await deps.loadScript('video-library-view.js?v=20261215-broken-folder', 'spaVideoLibraryView');
-          await deps.loadScript('video-library.js?v=20261215-broken-folder', 'spaVideoLibrary');
+          await deps.loadScript('video-direct-availability.js?v=20261215-link-health-native', 'spaVideoDirectAvailability');
+          await deps.loadScript('video-library-view.js?v=20261215-link-health-native', 'spaVideoLibraryView');
+          await deps.loadScript('video-library.js?v=20261215-link-health-native', 'spaVideoLibrary');
         })().catch((error) => {
           bootPromise = null;
           throw error;
