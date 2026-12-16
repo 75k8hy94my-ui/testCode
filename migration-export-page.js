@@ -1,11 +1,9 @@
 (function (root) {
   'use strict';
   const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
-  const MAX_ENCRYPTED_OBJECT_BYTES = 32 * 1024 * 1024;
   const MAX_CHUNK_ROWS = 5000;
   const MAX_CHUNK_DATA_BYTES = 16 * 1024 * 1024;
   const MAX_ENCRYPTED_CHUNK_ROW_BYTES = 1024 * 1024;
-  const LOCAL_BUCKET = 'local-manga';
 
 
   function abortError() {
@@ -61,13 +59,6 @@
     }
   }
 
-  function makeOwnerPath(path, ownerId) {
-    if (typeof path !== 'string' || !path || path.startsWith('/') || path.includes('\\')) throw new Error('A stored image path is invalid');
-    const parts = path.split('/');
-    if (parts.length < 2 || parts[0] !== ownerId || parts.some((part) => !part || part === '.' || part === '..')) throw new Error('A stored image is not in the current owner scope');
-    return parts.map((part) => encodeURIComponent(part)).join('/');
-  }
-
   async function readCurrentEncryptedChunks({ vault, ownerId, tokenProvider, masterKey, cryptoApi = root.EncryptedChunkCrypto, isAuthorized, signal, batchSize = 250, onRetry }) {
     if (!vault || typeof vault.api !== 'function' || !ownerId || typeof tokenProvider !== 'function'
         || !masterKey || !cryptoApi || typeof cryptoApi.decryptChunk !== 'function') throw new Error('Separate encrypted application records are unavailable for safe export');
@@ -103,87 +94,6 @@
       if (page.length < size) break;
     }
     return rows;
-  }
-
-  function createAssetLoader({ vault, config, userId, tokenProvider, fetchImpl = root.fetch, storageTransport, backend = root.EncryptedAssetBackend, cryptoApi = root.EncryptedAssetCrypto, isAuthorized, onRetry }) {
-    const base = new URL(config.url);
-    const checked = new Map();
-    const transport = storageTransport || root.EncryptedAssetStorage.createStorageTransport({
-      baseUrl: config.url,
-      publishableKey: config.publishableKey,
-      fetchImpl: (url, init = {}) => fetchImpl(url, { ...init, credentials: 'omit', cache: 'no-store', redirect: 'error' }),
-    });
-
-    async function loadLocal(reference, { signal } = {}) {
-      const encoded = makeOwnerPath(reference.path, userId);
-      const url = new URL(`/storage/v1/object/authenticated/${LOCAL_BUCKET}/${encoded}`, base);
-      const response = await readCloud(async (readSignal) => {
-        const response = await fetchImpl(url.href, {
-        method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', signal: readSignal,
-        headers: { apikey: config.publishableKey, Authorization: `Bearer ${tokenProvider()}` },
-      });
-        if (!response.ok) throw Object.assign(new Error('Local storage read failed'), { status: response.status });
-        return response;
-      }, { signal, label: '旧形式の保存画像', isAuthorized, onRetry });
-      if (new URL(response.url || url.href).origin !== base.origin) throw new Error('保存画像の接続先を確認できません。');
-      const contentLength = Number(response.headers?.get?.('content-length'));
-      if (Number.isFinite(contentLength) && contentLength > MAX_ARCHIVE_BYTES) throw new Error('A referenced image exceeds the archive size limit');
-      if (!response.body) throw new Error('A referenced local image did not provide a readable stream');
-      const reader = response.body.getReader();
-      return new ReadableStream({
-        async pull(output) {
-          try {
-            const { value, done } = await readCloud(() => reader.read(), { signal, label: '旧形式の保存画像', attempts: 1, isAuthorized });
-            if (done) { reader.releaseLock(); output.close(); }
-            else output.enqueue(value);
-          } catch (error) {
-            void reader.cancel().catch(() => {});
-            output.error(error);
-          }
-        },
-        cancel() { return reader.cancel(); }
-      }, { highWaterMark: 0 });
-    }
-
-    async function checkAssetRevision(reference, signal) {
-      const metadata = await readCloud((readSignal) => vault.api(`/rest/v1/manga_reader_encrypted_assets?select=user_id,asset_id,revision,deleted_at&user_id=eq.${encodeURIComponent(userId)}&asset_id=eq.${encodeURIComponent(reference.assetId)}&limit=2`, {
-        token: tokenProvider(), cache: 'no-store', signal: readSignal,
-      }), { signal, label: '保存画像の情報', isAuthorized, onRetry });
-      if (!Array.isArray(metadata) || metadata.length !== 1 || metadata[0].user_id !== userId || metadata[0].asset_id !== reference.assetId || metadata[0].deleted_at
-          || Number(metadata[0].revision) !== Number(reference.revision)) throw new Error('A referenced encrypted image is missing, deleted, or has changed revision');
-    }
-
-    async function loadVaultAsset(reference, { signal } = {}) {
-      if (!Number.isSafeInteger(reference.expectedBytes) || reference.expectedBytes < 1 || reference.expectedBytes > MAX_ENCRYPTED_OBJECT_BYTES - 64) {
-        throw new Error('A referenced encrypted image exceeds the supported per-object size limit');
-      }
-      const key = reference.assetId + ':' + reference.revision;
-      if (!checked.has(key)) {
-        await checkAssetRevision(reference, signal);
-        checked.set(key, reference);
-      }
-      if (typeof isAuthorized === 'function' && !isAuthorized()) throw new Error('Protected-data access was lost during export');
-      const path = backend.buildStorageObjectPath(userId, reference.assetId, reference.revision, reference.objectId);
-      const ciphertext = await readCloud((readSignal) => transport.download(path, tokenProvider(), readSignal), { signal, label: '暗号化された保存画像', timeoutMs: 60000, isAuthorized, onRetry });
-      if (!ciphertext) throw new Error('A referenced encrypted image is missing from cloud storage');
-      if (ciphertext.byteLength > MAX_ENCRYPTED_OBJECT_BYTES) throw new Error('A referenced encrypted image exceeds the supported per-object size limit');
-      cryptoApi.validateEncryptedAsset(ciphertext);
-      const active = vault.loadActive();
-      if (!active?.rawKey || !isAuthorized()) throw new Error('Vault was locked or protected-data access ended during export');
-      const plaintext = await cryptoApi.decryptAssetObject(active.rawKey, reference.assetId, reference.objectId, ciphertext);
-      if (plaintext.byteLength !== reference.expectedBytes) throw new Error('A referenced encrypted image did not match its authenticated manifest size');
-      return plaintext;
-    }
-
-    const loadAsset = async function (reference, options = {}) {
-      if (typeof isAuthorized === 'function' && !isAuthorized()) throw new Error('Protected-data access was lost during export');
-      return reference.kind === 'local-manga' ? loadLocal(reference, options) : loadVaultAsset(reference, options);
-    };
-    loadAsset.verifyCurrent = async (signal) => {
-      for (const reference of checked.values()) await checkAssetRevision(reference, signal);
-      return true;
-    };
-    return loadAsset;
   }
 
   async function start() {
@@ -287,9 +197,9 @@
       controller = new AbortController();
       startButton.disabled = true;
       cancelButton.hidden = false;
-      setStatus('最新のクラウド保存状態と参照画像を確認しています。');
+      setStatus('最新のクラウド保存状態を確認しています。');
       const signal = controller.signal;
-      let stage = 'クラウドの保存状態', assetIndex = 0, assetTotal = 0;
+      let stage = 'クラウドの保存状態';
       const onRetry = (label) => setStatus(label + 'を再取得しています。');
       const readSnapshot = () => readCloud((readSignal) => vault.readLatestSnapshotForMigration({
         expectedUserId: exportedOwnerId, signal: readSignal
@@ -309,22 +219,15 @@
           vault, ownerId: exportedOwnerId, tokenProvider, masterKey: activeVault.rawKey,
           isAuthorized, signal, onRetry,
         });
-        const references = exportFormat.extractAssetReferences({ payload: snapshot.payload, applicationData: { encryptedChunks } }, {
-          supabaseUrl: supabase.url,
-          userId: exportedOwnerId,
-          validateManifest: (manifest) => root.EncryptedAssetReader.validateManifest(manifest),
-        });
-        const loadAsset = createAssetLoader({ vault, config: supabase, userId: exportedOwnerId, tokenProvider, isAuthorized, onRetry });
-        stage = '保存画像';
-        assetTotal = references.length;
-        setStatus(`暗号化アーカイブを作成しています。保存画像 ${references.length} 件、別保存データ ${encryptedChunks.length} 件を確認します。`);
+        stage = '暗号化ファイルの準備';
+        setStatus('画像を含めず、登録情報と設定を暗号化しています。');
         const encrypted = exportFormat.createMigrationBundle({
-          snapshot, references, additionalData: { encryptedChunks }, loadAsset, passphrase: password, signal: controller.signal,
+          snapshot, references: [], additionalData: { encryptedChunks },
+          passphrase: password, signal, imageFilesOmitted: true,
           isAuthorized,
           verifyCurrent: async (revision) => {
             stage = 'クラウドの最終確認';
             setStatus('保存データに変更がないか最終確認しています。');
-            await loadAsset.verifyCurrent(signal);
             if (Number((await readSnapshot()).revision) !== Number(revision)) return false;
             const latestActive = vault.loadActive();
             if (!latestActive?.rawKey || !isAuthorized()) return false;
@@ -332,10 +235,6 @@
             return JSON.stringify(latestChunks) === JSON.stringify(encryptedChunks);
           },
           maxBytes: MAX_ARCHIVE_BYTES,
-          onProgress: ({ completedFiles, totalFiles }) => {
-            assetIndex = completedFiles;
-            setStatus(`保存画像を確認中：${completedFiles}／${totalFiles}`);
-          },
         });
         const blob = await new Response(encrypted).blob();
         if (!isAuthorized() || controller.signal.aborted) throw new Error('Account, vault, or protected-data access changed before download');
@@ -346,8 +245,7 @@
       } catch (error) {
         invalidate();
         const message = error?.name === 'AbortError' ? 'ダウンロードをキャンセルしました。部分アーカイブは使用しないでください。' : (error?.message || '移行アーカイブを作成できませんでした。');
-        const detail = stage === '保存画像' && assetTotal ? `（${assetIndex + 1}件目／全${assetTotal}件）` : '';
-        setStatus(error?.name === 'AbortError' ? message : stage + detail + '：' + message, true);
+        setStatus(error?.name === 'AbortError' ? message : stage + '：' + message, true);
       } finally {
         clearSecrets();
         controller = null;
@@ -358,5 +256,5 @@
     });
   }
 
-  root.TestCodeMigrationExportPage = Object.freeze({ start, createAssetLoader, makeOwnerPath, readCurrentEncryptedChunks, readCloud, MAX_ARCHIVE_BYTES, MAX_ENCRYPTED_OBJECT_BYTES, MAX_CHUNK_ROWS, MAX_CHUNK_DATA_BYTES, MAX_ENCRYPTED_CHUNK_ROW_BYTES });
+  root.TestCodeMigrationExportPage = Object.freeze({ start, readCurrentEncryptedChunks, readCloud, MAX_ARCHIVE_BYTES, MAX_CHUNK_ROWS, MAX_CHUNK_DATA_BYTES, MAX_ENCRYPTED_CHUNK_ROW_BYTES });
 })(typeof window !== 'undefined' ? window : globalThis);

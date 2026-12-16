@@ -16,77 +16,6 @@ function pageApi() {
   return context.TestCodeMigrationExportPage;
 }
 
-test('owner path helper rejects traversal and foreign owners', () => {
-  const page = pageApi();
-  const owner = '123e4567-e89b-42d3-a456-426614174000';
-  assert.equal(page.makeOwnerPath(`${owner}/book/a b.jpg`, owner), `${owner}/book/a%20b.jpg`);
-  assert.throws(() => page.makeOwnerPath(`${owner}/../other.jpg`, owner), /owner|path/i);
-  assert.throws(() => page.makeOwnerPath('another-user/book/a.jpg', owner), /owner|scope/i);
-});
-
-test('asset loading uses authenticated owner-scoped GETs and direct encrypted-object decrypt without a cache/sync helper', async () => {
-  const page = pageApi();
-  const owner = '123e4567-e89b-42d3-a456-426614174000';
-  const asset = '123e4567-e89b-42d3-a456-426614174001';
-  const requests = [];
-  const vault = {
-    api: async (path, options = {}) => {
-      requests.push({ path, options });
-      if (path.includes('manga_reader_encrypted_assets')) return [{ user_id: owner, asset_id: asset, revision: 3, deleted_at: null }];
-      throw new Error(`Unexpected API request ${path}`);
-    },
-    loadActive: () => ({ rawKey: Uint8Array.of(7) }),
-  };
-  const fetchImpl = async (url, options) => {
-    requests.push({ url: String(url), options });
-    return { ok: true, status: 200, url: String(url), headers: { get: () => '3' }, body: new ReadableStream({ start(c) { c.enqueue(Uint8Array.of(1, 2, 3)); c.close(); } }) };
-  };
-  const assetBytes = Uint8Array.of(10, 11, 12);
-  const transport = { download: async (path, token, signal) => { requests.push({ path, token, signal }); return Uint8Array.of(20, 21); } };
-  const decryptCalls = [];
-  const load = page.createAssetLoader({
-    vault, config: { url: 'https://vault.test', publishableKey: 'public-key' }, userId: owner,
-    tokenProvider: () => 'synthetic-token', fetchImpl, storageTransport: transport,
-    backend: { buildStorageObjectPath: (...parts) => `owner-path:${parts.join(':')}` },
-    cryptoApi: {
-      validateEncryptedAsset: (bytes) => { assert.deepEqual([...bytes], [20, 21]); },
-      decryptAssetObject: async (key, assetId, objectId, ciphertext) => { decryptCalls.push({ key: [...key], assetId, objectId, ciphertext: [...ciphertext] }); return assetBytes; },
-    }, isAuthorized: () => true,
-  });
-  const local = await load({ id: `local:${owner}/book/page.jpg`, kind: 'local-manga', path: `${owner}/book/page.jpg` });
-  const reader = local.getReader();
-  assert.deepEqual([...((await reader.read()).value)], [1, 2, 3]);
-  assert.equal(requests[0].url, `https://vault.test/storage/v1/object/authenticated/local-manga/${owner}/book/page.jpg`);
-  assert.equal(requests[0].options.method, 'GET');
-  assert.equal(requests[0].options.credentials, 'omit');
-  assert.equal(requests[0].options.redirect, 'error');
-  assert.equal(requests[0].options.headers.Authorization, 'Bearer synthetic-token');
-  const result = await load({ kind: 'vault-asset', id: `vault:${asset}:3:preview`, assetId: asset, revision: 3, objectId: 'preview', expectedBytes: 3 });
-  assert.deepEqual([...result], [10, 11, 12]);
-  assert.deepEqual(decryptCalls[0], { key: [7], assetId: asset, objectId: 'preview', ciphertext: [20, 21] });
-  assert.ok(requests.some((entry) => entry.path === `owner-path:${owner}:${asset}:3:preview`));
-  assert.ok(!requests.some((entry) => /upload|remove|syncLatest|localStorage/i.test(entry.path || '')));
-});
-
-test('legacy private media owner mismatch returns an explicit failure and never downloads cross-owner paths', async () => {
-  const page = pageApi();
-  const owner = '123e4567-e89b-42d3-a456-426614174000';
-  const requests = [];
-  const load = page.createAssetLoader({
-    vault: { api: async () => { throw new Error('Unexpected API write/read'); }, loadActive: () => ({ rawKey: Uint8Array.of(1) }) },
-    config: { url: 'https://vault.test', publishableKey: 'public-key' }, userId: owner,
-    tokenProvider: () => 'synthetic-token', isAuthorized: () => true,
-    fetchImpl: async (url, options) => { requests.push({ url, options }); return { ok: false, status: 403, url: String(url), headers: { get: () => null } }; },
-    storageTransport: { download: async () => null }, backend: {}, cryptoApi: {},
-  });
-  await assert.rejects(load({ kind: 'local-manga', path: 'other-owner/secret.jpg' }), /owner scope/i);
-  assert.equal(requests.length, 0);
-  await assert.rejects(load({ kind: 'local-manga', path: `${owner}/missing.jpg` }), /HTTP 403/);
-  assert.equal(requests.length, 1);
-  assert.match(requests[0].url, new RegExp(`/authenticated/local-manga/${owner}/missing\\.jpg$`));
-  assert.equal(requests[0].options.method, 'GET');
-});
-
 test('separate encrypted application rows are paged owner-only, decrypted in memory, and reject ambiguity', async () => {
   const page = pageApi();
   const owner = '123e4567-e89b-42d3-a456-426614174000';
@@ -132,6 +61,7 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
   const writes = [];
   const downloads = [];
   const requests = [];
+  let assetReads = 0;
   class SyntheticURL extends URL {
     static createObjectURL(blob) { root.blob = blob; return 'blob:synthetic-export'; }
     static revokeObjectURL(url) { root.revoked = url; }
@@ -155,7 +85,7 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
       sessionIsFresh: () => true,
       loadActive: () => ({ rawKey: Uint8Array.of(3), keyWraps: { keyWrap: 'must-not-export' } }),
       hasPendingLocalChanges: () => false,
-      readLatestSnapshotForMigration: async () => ({ payload: { folders: [], items: [], access_token: 'must-not-export' }, revision: 2, updatedAt: '2026-12-17T00:00:00.000Z' }),
+      readLatestSnapshotForMigration: async () => ({ payload: { folders: [], items: [{ page: 'https://vault.test/storage/v1/object/public/local-manga/123e4567-e89b-42d3-a456-426614174000/page.jpg' }], access_token: 'must-not-export' }, revision: 2, updatedAt: '2026-12-17T00:00:00.000Z' }),
       verifyLatestSnapshotForMigration: async () => true,
       api: async (path, options) => { requests.push({ path, options }); return []; },
     },
@@ -163,7 +93,8 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
     TestCodeGuest: { isActive: () => false },
     EncryptedChunkCrypto: { decryptChunk: async () => ({}) },
     EncryptedAssetReader: { validateManifest: (value) => value },
-    EncryptedAssetStorage: { createStorageTransport: () => ({ download: async () => null }) },
+    fetch: async () => { assetReads++; throw new Error('Images must not be downloaded'); },
+    EncryptedAssetStorage: { createStorageTransport: () => { throw new Error('Images must not be accessed'); } },
     MANGA_READER_SUPABASE: { url: 'https://vault.test', publishableKey: 'public-test-key' },
     TestCodeMigrationExportFormat: ExportFormat,
     localStorage: { getItem() { return null; }, setItem(...args) { writes.push(args); } },
@@ -185,6 +116,7 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
   assert.equal(downloads[0].download, 'testcode-migration-v1.tcmigrate');
   assert.equal(get('migrationPassphrase').value, '');
   assert.equal(writes.length, 0);
+  assert.equal(assetReads, 0);
   assert.equal(requests.length, 2);
   assert.ok(requests.every((request) => /manga_reader_encrypted_chunks/.test(request.path) && request.options.method !== 'POST'));
   assert.equal(root.revoked, undefined, 'do not revoke the URL while the browser is still saving');
@@ -230,26 +162,6 @@ test('signed-in export waits for first IP verdict, blocks a denial, and enables 
   verdict = 'blocked'; events.get('manga-reader-vpn-status')();
   assert.equal(get('migrationExportStart').disabled, true);
 });
-test('tiles of the same asset revision reuse one metadata read, but are all downloaded', async () => {
-  const page = pageApi();
-  const owner = '123e4567-e89b-42d3-a456-426614174000', asset = '123e4567-e89b-42d3-a456-426614174001';
-  let metadata = 0, objects = 0;
-  const load = page.createAssetLoader({
-    vault: { api: async () => { metadata++; return [{ user_id: owner, asset_id: asset, revision: 3 }]; }, loadActive: () => ({ rawKey: Uint8Array.of(1) }) },
-    config: { url: 'https://vault.test', publishableKey: 'fixture' }, userId: owner, tokenProvider: () => 'fixture',
-    storageTransport: { download: async () => { objects++; return Uint8Array.of(1); } },
-    backend: { buildStorageObjectPath: () => 'fixture' }, cryptoApi: { validateEncryptedAsset() {}, decryptAssetObject: async () => Uint8Array.of(1) },
-    isAuthorized: () => true,
-  });
-  for (const objectId of ['preview', 'L0:0:0', 'L0:1:0']) {
-    await load({ kind: 'vault-asset', assetId: asset, revision: 3, expectedBytes: 1, objectId });
-  }
-  assert.equal(objects, 3);
-  assert.equal(metadata, 1);
-  assert.equal(await load.verifyCurrent(), true);
-  assert.equal(metadata, 2);
-});
-
 test('read retry recovers from transient fetch failures without retrying permission denials', async () => {
   const page = pageApi();
   let attempts = 0;

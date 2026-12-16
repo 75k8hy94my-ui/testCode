@@ -60,11 +60,12 @@
     } catch (_) { return value; }
   }
 
-  function scrubSensitiveFields(value) {
+  function scrubSensitiveFields(value, { imageFilesOmitted = false } = {}) {
     const state = { redactedFieldCount: 0 };
     const seen = new WeakSet();
     function visit(input, depth = 0) {
       if (typeof input === 'string') {
+        if (imageFilesOmitted && /^\s*data:image\//i.test(input)) return '';
         if (/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/i.test(input) || /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/.test(input)) {
           state.redactedFieldCount += 1;
           return input.replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/ig, 'Bearer [redacted]').replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[redacted token]');
@@ -184,11 +185,12 @@
   }
   function recordPrefix(index, length) { return concat([u32(index), u32(length)]); }
 
-  function buildBundleStream({ snapshot, references, additionalData = {}, loadAsset, isAuthorized, verifyCurrent, exportedAt, signal, onProgress }) {
+  function buildBundleStream({ snapshot, references, additionalData = {}, loadAsset, isAuthorized, verifyCurrent, exportedAt, signal, onProgress, imageFilesOmitted = false }) {
     if (!snapshot || !snapshot.payload || !Number.isSafeInteger(Number(snapshot.revision)) || Number(snapshot.revision) < 1) throw new TypeError('A current cloud snapshot is required');
     if (!Array.isArray(references)) throw new TypeError('Asset references must be an array');
     if (references.length && typeof loadAsset !== 'function') throw new TypeError('Asset download helper is required');
-    const sanitized = scrubSensitiveFields({ payload: snapshot.payload, additionalData });
+    if (imageFilesOmitted && references.length) throw new TypeError('Metadata-only export cannot contain image files');
+    const sanitized = scrubSensitiveFields({ payload: snapshot.payload, additionalData }, { imageFilesOmitted });
     const assetEntries = references.map((reference, index) => {
       if (!reference || typeof reference.id !== 'string' || !reference.id || !['local-manga', 'vault-asset'].includes(reference.kind)) throw new TypeError('Asset reference is invalid');
       const entry = reference.kind === 'local-manga'
@@ -205,6 +207,7 @@
       security: {
         encryption: 'outer-tcmigr01-aes-256-gcm', redactedFieldCount: sanitized.redactedFieldCount,
         externalUrlsAreReferencesOnly: true,
+        ...(imageFilesOmitted ? { imageFilesOmitted: true } : {}),
         excludedSources: ['manga_reader_vault_history', 'testcode_statute_vaults']
       }
     };

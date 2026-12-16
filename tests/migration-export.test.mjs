@@ -167,3 +167,24 @@ test('assets referenced by separately stored decrypted application chunks are in
   assert.ok(refs.some((ref) => ref.kind === 'local-manga' && ref.path === `${owner}/legacy/chunk-image.png`));
   assert.ok(refs.some((ref) => ref.kind === 'vault-asset' && ref.assetId === asset && ref.objectId === 'preview'));
 });
+
+test('metadata-only export keeps URLs and settings, removes inlined image bytes, and has no image records', async () => {
+  const url = 'https://external.example/page.jpg';
+  const input = Export.createMigrationBundle({
+    snapshot: {revision: 1, payload: {items:[{pages:[url], cover:'data:image/png;base64,QUJD', encryptedAssets:{schemaVersion:1,pages:[]}}], settings:{direction:'rtl'}}},
+    references: [], imageFilesOmitted: true, additionalData:{encryptedChunks:[{payload:{cover:'data:image/jpeg;base64,QUJD'}}]},
+    passphrase:'fixture-passphrase', crypto:cryptoRef,
+  });
+  const { plaintext } = await readEncrypted(input,'fixture-passphrase');
+  const size = u32(plaintext,8);
+  const manifest = JSON.parse(plaintext.subarray(12,12+size));
+  assert.equal(manifest.security.imageFilesOmitted,true);
+  assert.deepEqual(manifest.assets,[]);
+  assert.deepEqual(manifest.payload.items[0].pages,[url]);
+  assert.deepEqual(manifest.payload.items[0].encryptedAssets,{schemaVersion:1,pages:[]});
+  assert.equal(manifest.payload.items[0].cover,'');
+  assert.equal(manifest.applicationData.encryptedChunks[0].payload.cover,'');
+  assert.equal(manifest.payload.settings.direction,'rtl');
+  assert.equal(plaintext.length,12+size+4);
+  assert.equal(u32(plaintext,12+size),0xffffffff);
+});

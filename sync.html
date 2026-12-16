@@ -101,9 +101,9 @@
     <section id="migrationExportView" hidden aria-labelledby="migrationExportTitle">
       <div id="migrationExportPanel">
         <h2 id="migrationExportTitle">移行用一括ダウンロード</h2>
-        <p>現在のクラウド保存内容と、それが参照する保存画像を、移行用アーカイブとしてダウンロードします。外部サイトのURLは参照のまま残し、外部画像を取得しません。アーカイブ全体は、ここで設定する別のパスフレーズで暗号化されます。保管先はご自身で管理し、パスフレーズはアーカイブとは別に保管してください。</p>
-        <p>保留中の変更・削除がある場合、または参照画像を取得できない場合は、欠落したまま作らず停止します。上限はアーカイブ２５６ＭｉＢ、独立暗号化データ５０００件・計１６ＭＢです。出力は `.tcmigrate`、形式は `TCMIGR01`／バージョン１です。</p>
-        <p>現在のアプリが使う保存データと参照画像が対象です。未使用の旧独立テーブル `testcode_statute_vaults`（暗号化形式・復号経路を現行アプリで確認できないもの）と、過去の監査履歴・改訂履歴は含めません。</p>
+        <p>クラウドにある登録情報・URL・設定などを移行用アーカイブとしてダウンロードします。画像本体は含めません。アーカイブは、ここで設定する移行用パスフレーズで暗号化されます。保管先はご自身で管理し、パスフレーズはアーカイブとは別に保管してください。</p>
+        <p>保留中の変更・削除がある場合は、欠落したまま作らず停止します。上限はアーカイブ２５６ＭｉＢ、独立暗号化データ５０００件・計１６ＭＢです。出力は `.tcmigrate`、形式は `TCMIGR01`／バージョン１です。</p>
+        <p>画像のURLや管理情報は保持しますが、元の保管先に依存する画像はこのファイルだけでは復元できません。未使用の旧独立テーブル `testcode_statute_vaults`（暗号化形式・復号経路を現行アプリで確認できないもの）と、過去の監査履歴・改訂履歴は含めません。</p>
         <label class="migration-label" for="migrationPassphrase">移行用パスフレーズ（１２文字以上）</label>
         <input id="migrationPassphrase" class="migration-input" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false">
         <label class="migration-label" for="migrationPassphraseConfirm">パスフレーズ（確認）</label>
@@ -130,8 +130,8 @@
   <script src="encrypted-asset-crypto.js"></script>
   <script src="encrypted-asset-storage.js"></script>
   <script src="encrypted-asset-reader.js"></script>
-  <script src="migration-export-format.js?v=20261217-migration-v1"></script>
-  <script src="migration-export-page.js?v=20261217-migration-read-retry"></script>
+  <script src="migration-export-format.js?v=20261217-migration-data-only"></script>
+  <script src="migration-export-page.js?v=20261217-migration-data-only"></script>
   <script>
   (async () => {
     'use strict';
