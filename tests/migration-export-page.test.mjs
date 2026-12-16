@@ -10,7 +10,7 @@ const syncSource = fs.readFileSync(new URL('../sync.html', import.meta.url), 'ut
 const navSource = fs.readFileSync(new URL('../app-desktop-rail.js', import.meta.url), 'utf8');
 
 function pageApi() {
-  const context = { URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Blob, ReadableStream, Response, setTimeout, AbortController, fetch: globalThis.fetch };
+  const context = { URL, URLSearchParams, TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Blob, ReadableStream, Response, setTimeout, clearTimeout, AbortController, fetch: globalThis.fetch };
   context.window = context;
   vm.runInNewContext(pageSource, context);
   return context.TestCodeMigrationExportPage;
@@ -146,7 +146,7 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
     document: { getElementById: get, createElement: () => ({ click() { downloads.push(this); } }) },
     location: { replace: (url) => { root.redirect = url; } },
     addEventListener() {},
-    setTimeout(fn) { fn(); return 1; },
+    setTimeout, clearTimeout,
     crypto: globalThis.crypto,
     AbortController,
     Response,
@@ -178,13 +178,16 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
   get('migrationPassphraseConfirm').value = 'Synthetic-only-passphrase!';
   await get('migrationExportStart').handlers.click();
   assert.notEqual(get('migrationExportStatus').dataset.error, 'true', get('migrationExportStatus').textContent);
+  assert.equal(downloads.length, 0, 'preparing must not trigger an asynchronous download');
+  assert.equal(get('migrationExportSave').hidden, false);
+  get('migrationExportSave').handlers.click();
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].download, 'testcode-migration-v1.tcmigrate');
   assert.equal(get('migrationPassphrase').value, '');
   assert.equal(writes.length, 0);
   assert.equal(requests.length, 2);
   assert.ok(requests.every((request) => /manga_reader_encrypted_chunks/.test(request.path) && request.options.method !== 'POST'));
-  assert.equal(root.revoked, 'blob:synthetic-export');
+  assert.equal(root.revoked, undefined, 'do not revoke the URL while the browser is still saving');
   const output = new Uint8Array(await root.blob.arrayBuffer());
   assert.equal(new TextDecoder().decode(output.subarray(0, 8)), ExportFormat.MAGIC_TEXT);
   assert.equal(new TextDecoder().decode(output).includes('must-not-export'), false);
@@ -201,7 +204,7 @@ test('signed-in export waits for first IP verdict, blocks a denial, and enables 
   };
   const doc = { getElementById: get, addEventListener(name, fn) { events.set(name, fn); } };
   const root = {
-    AbortController, document: doc, location: { replace() { redirects++; } }, addEventListener() {},
+    AbortController, setTimeout, clearTimeout, document: doc, location: { replace() { redirects++; } }, addEventListener() {},
     MANGA_READER_SUPABASE: { url: 'https://vault.test', publishableKey: 'public' }, TestCodeMigrationExportFormat: {},
     MangaVault: { loadSession: () => ({ user: { id: 'fixture' } }), sessionIsFresh: () => true, loadActive: () => ({}), hasPendingLocalChanges: () => false,
       readLatestSnapshotForMigration() { vaultReads++; throw new Error('test sentinel'); } },
@@ -226,4 +229,48 @@ test('signed-in export waits for first IP verdict, blocks a denial, and enables 
   assert.equal(vaultReads, 1);
   verdict = 'blocked'; events.get('manga-reader-vpn-status')();
   assert.equal(get('migrationExportStart').disabled, true);
+});
+test('tiles of the same asset revision reuse one metadata read, but are all downloaded', async () => {
+  const page = pageApi();
+  const owner = '123e4567-e89b-42d3-a456-426614174000', asset = '123e4567-e89b-42d3-a456-426614174001';
+  let metadata = 0, objects = 0;
+  const load = page.createAssetLoader({
+    vault: { api: async () => { metadata++; return [{ user_id: owner, asset_id: asset, revision: 3 }]; }, loadActive: () => ({ rawKey: Uint8Array.of(1) }) },
+    config: { url: 'https://vault.test', publishableKey: 'fixture' }, userId: owner, tokenProvider: () => 'fixture',
+    storageTransport: { download: async () => { objects++; return Uint8Array.of(1); } },
+    backend: { buildStorageObjectPath: () => 'fixture' }, cryptoApi: { validateEncryptedAsset() {}, decryptAssetObject: async () => Uint8Array.of(1) },
+    isAuthorized: () => true,
+  });
+  for (const objectId of ['preview', 'L0:0:0', 'L0:1:0']) {
+    await load({ kind: 'vault-asset', assetId: asset, revision: 3, expectedBytes: 1, objectId });
+  }
+  assert.equal(objects, 3);
+  assert.equal(metadata, 1);
+  assert.equal(await load.verifyCurrent(), true);
+  assert.equal(metadata, 2);
+});
+
+test('read retry recovers from transient fetch failures without retrying permission denials', async () => {
+  const page = pageApi();
+  let attempts = 0;
+  const opts = { label: 'Fixture', retryDelayMs: 0, timeoutMs: 40 };
+  assert.equal(await page.readCloud(async () => { if (++attempts === 1) throw new TypeError('Failed to fetch'); return 12; }, opts), 12);
+  assert.equal(attempts, 2);
+  attempts = 0;
+  await assert.rejects(page.readCloud(async () => { attempts++; throw Object.assign(new Error('sensitive-path'), { status: 403 }); }, opts), e => /403/.test(e.message) && !e.message.includes('sensitive-path'));
+  assert.equal(attempts, 1);
+});
+
+test('read timeout aborts a stalled request and user cancellation never retries', async () => {
+  const page = pageApi();
+  const parent = new AbortController();
+  let attempts = 0, signals = [];
+  await assert.rejects(page.readCloud(signal => { attempts++; signals.push(signal); return new Promise(() => {}); }, { label: 'Fixture', timeoutMs: 15, retryDelayMs: 0 }), /Fixture/);
+  assert.equal(attempts, 2);
+  assert.ok(signals.every(signal => signal.aborted));
+  let explicit = 0;
+  const work = page.readCloud(() => { explicit++; return new Promise(() => {}); }, { signal: parent.signal, timeoutMs: 1000 });
+  parent.abort();
+  await assert.rejects(work, e => e.name === 'AbortError');
+  assert.equal(explicit, 1);
 });
