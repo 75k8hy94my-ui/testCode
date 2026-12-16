@@ -63,7 +63,9 @@ Start from the current `origin/main` and check `git status` before editing. Use 
 
 - `home.html`, `profile.html`, `manga.html`, `video.html`: main page routes and shared SPA behavior.
 - `reader.html?item=<itemId>`: standalone manga reader, **not** an embedded bookshelf route.
-- `statutes.html`: statutes view and its independently managed statutes data.
+- `add.html`: add manga and videos; `sync.html`: unlock and administer the protected Vault.
 - `docs/ARCHITECTURE.md`: maintained ownership map, data boundaries, and incremental cleanup order.
+
+The standalone images, Drive gallery, statutes, definition cards/FSRS trainer and City Days entry pages were retired. This did not delete or migrate account data: existing encrypted values, backup readers and common media storage remain compatible.
 
 The repository may contain historical entry adapters or design notes. **Do not revive or delete them solely on the basis of filenames**: confirm live references and data migration requirements.

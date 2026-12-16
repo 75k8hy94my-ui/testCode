@@ -5,13 +5,11 @@ import fs from 'node:fs';
 const read = (name) => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const appPages = [
   'home.html', 'manga.html', 'video.html', 'profile.html', 'add.html',
-  'images.html', 'video-shorts.html', 'video-player.html', 'video-properties.html',
+  'video-shorts.html', 'video-player.html', 'video-properties.html',
   'video-edit.html', 'video-virtual-editor.html', 'video-virtual-player.html',
-  'definition-cards.html', 'statutes.html',
 ];
 const standalonePages = [
-  'index.html', 'sync.html', 'reader.html', 'drive-gallery.html',
-  'manga-sandbox.html', 'game/index.html', 'fsrs-trainer/index.html',
+  'index.html', 'sync.html', 'reader.html', 'manga-sandbox.html',
 ];
 
 test('every app HTML entry uses the same desktop width stylesheet before first paint', () => {

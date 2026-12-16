@@ -29,7 +29,7 @@ test('guest can navigate home, manga, video, and profile without protected backe
   expect(uncaught).toEqual([]);
 });
 
-test('desktop image upload is reached from profile, not the sidebar', async ({ page }) => {
+test('desktop and profile do not expose retired standalone image upload', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.route(/supabase\.co|\/auth\/v1\/|\/rest\/v1\//i, route => route.abort());
   await page.goto('index.html');
@@ -38,9 +38,8 @@ test('desktop image upload is reached from profile, not the sidebar', async ({ p
   await expect(page.locator('#desktopNavImages')).toHaveCount(0);
   await page.locator('#desktopNavSettings').click();
   await expect(page).toHaveURL(/profile\.html$/);
-  await page.getByRole('link', { name: '画像アップロードを開く' }).click();
-  await expect(page).toHaveURL(/images\.html$/);
-  await expect(page.locator('#imageUploadForm')).toBeVisible();
+  await expect(page.getByRole('link', { name: '画像アップロードを開く' })).toHaveCount(0);
+  await expect(page.locator('#profileShortsResetBtn')).toBeVisible();
   await expect(page.locator('#desktopNavImages')).toHaveCount(0);
 });
 

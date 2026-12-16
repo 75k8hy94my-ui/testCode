@@ -57,8 +57,6 @@ test('encrypted image entry is separate from the manga template', () => {
   const markup = loadTemplate().createMarkup();
   assert.doesNotMatch(markup, /encryptedImageAddForm|encryptedImageAddDialog|addCustomBtn/);
   assert.doesNotMatch(route, /bind\(addEncryptedImages, 'click'/);
-  assert.match(fs.readFileSync('images.html','utf8'), /id="imageUploadForm"/);
-  assert.match(fs.readFileSync('images.js','utf8'), /EncryptedAssetImport\.create/);
 });
 
 test('manga route mounts the manga template and Reader has no shelf template dependency', () => {

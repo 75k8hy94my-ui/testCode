@@ -42,7 +42,7 @@ test('the same material has explicit Safari fallback and Chromium refraction', (
 
 test('Reader and mobile navigation are registered in the one engine', () => {
   const selectors = PRESETS.map((p) => p.selector).join(' ');
-  for (const s of ['#readerApp #topbar', '#readerApp #controls', '#mobileBottomNav.liquidGlassNav', '.liquidGlassSelection', '#mobileUtilityMenu', '#statutesLawMenu']) {
+  for (const s of ['#readerApp #topbar', '#readerApp #controls', '#mobileBottomNav.liquidGlassNav', '.liquidGlassSelection', '#mobileUtilityMenu']) {
     assert.ok(selectors.includes(s), s);
   }
   assert.match(reader, /<div id="readerKeyboardSink" tabindex="-1" aria-hidden="true"><\/div>/);

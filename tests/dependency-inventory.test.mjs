@@ -10,8 +10,6 @@ test('inventory follows real HTML, dynamic loader, API and storage boundaries', 
   assert.ok(report.pages['reader.html'].includes('reader-runtime.js'));
   assert.ok(!report.pages['reader.html'].includes('manga-list-route.js'));
   assert.ok(report.pages['video.html'].includes('home-profile-spa.js'));
-  assert.ok(report.pages['statutes.html'].includes('statutes-page.css'));
-  assert.ok(report.pages['statutes.html'].includes('statutes-page-interactions.js'));
   assert.ok(report.dynamic['video-list-route.js'].includes('video-library-view.js'));
   assert.ok(report.dynamic['video-list-route.js'].includes('video-library.css'));
   assert.ok(report.globalDefinitions.MangaReaderVideoLibraryView.includes('video-library-view.js'));

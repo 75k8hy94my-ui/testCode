@@ -101,18 +101,14 @@ test('VPN checker does no network or status probe for an isolated guest', async 
 });
 
 test('guest bootstrap comes before account/vault scripts and sync calls have explicit guards', () => {
-  for (const page of ['home.html','profile.html','manga.html','video.html','reader.html','video-player.html','video-edit.html','images.html','drive-gallery.html','sync.html']) {
+  for (const page of ['home.html','profile.html','manga.html','video.html','reader.html','video-player.html','video-edit.html','sync.html']) {
     const src = read(page);
     assert.ok(src.indexOf('guest-mode.js') < src.indexOf('vault-session.js'), page);
   }
-  assert.match(read('game/index.html'), /\.\.\/guest-mode\.js/);
   const spa = read('home-profile-spa.js');
   assert.match(spa, /if\(guestMode\)\{[\s\S]*document\.documentElement\.classList\.remove\('auth-pending'\)/);
   assert.match(spa, /function canSyncProtectedData\(\)\{if\(guestMode\)return false/);
   assert.match(read('reader.html'), /canSync: \(\) => !window\.TestCodeGuest\?\.isActive\(\)/);
   assert.match(read('video-library.js'), /if \(window\.TestCodeGuest\?\.isActive\(\)\) \{[\s\S]*return true;/);
   assert.match(read('vault-session.js'), /if \(window\.TestCodeGuest\?\.isActive\(\)\) return;/);
-  assert.match(read('public-drive-gallery.js'), /Keep external API credentials in memory only/);
-  assert.match(read('images.js'), /window\.GuestPhotoLibrary\.start\(\)/);
-  assert.match(read('guest-photos.js'), /testCode-guest-photo-library-v1/);
 });

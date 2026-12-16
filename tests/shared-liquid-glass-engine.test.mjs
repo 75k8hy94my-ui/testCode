@@ -11,8 +11,8 @@ const css = fs.readFileSync(new URL('../liquid-glass.css', import.meta.url), 'ut
 test('every standalone page loads the same material CSS and engine exactly once', () => {
   const root = new URL('..', import.meta.url);
   const files = fs.readdirSync(root).filter((name) => name.endsWith('.html'));
-  assert.ok(files.length >= 19);
-  for (const path of [...files, 'game/index.html']) {
+  assert.ok(files.includes('reader.html') && files.includes('video.html'));
+  for (const path of files) {
     const html = fs.readFileSync(new URL(path, root), 'utf8');
     assert.equal((html.match(/liquid-glass\.css\?v=20261114-shared-material/g) || []).length, 1, path);
     assert.equal((html.match(/liquid-glass-engine\.js\?v=20261114-shared-material/g) || []).length, 1, path);
@@ -36,7 +36,7 @@ test('shared selectors cover both desktop and mobile existing glass surfaces', (
     '#readerApp #topbar', '#readerApp #controls', '#readerApp .ctrlBtn',
     '#mobileBottomNav.liquidGlassNav', '.liquidGlassSelection', '#mobileUtilityMenu',
     '#appGlobalHeader.globalAppHeader', '#mangaListSection .bookshelf-pagination',
-    '#statutesLawMenu', '#accountMenu', '.vl-round', '.glassBtn', '#gameShell .ios-dock'
+    '#accountMenu', '.vl-round', '.glassBtn'
   ]) assert.ok(selectors.includes(name), name);
   assert.match(source, /\[data-liquid-glass\]/);
   assert.match(css, /prefers-reduced-transparency: reduce/);
