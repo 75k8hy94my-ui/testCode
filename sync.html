@@ -76,7 +76,6 @@
         <input id="vaultCredential" name="vault-unlock-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" autofocus>
         <button id="passphraseLoginBtn" type="submit">パスフレーズでログイン</button>
         <button id="passkeyLoginBtn" type="button">パスキーでログイン</button>
-        <a id="statutesQuickLink" href="statutes.html" hidden style="text-align:center;margin-top:16px;padding:10px;color:inherit">逐条集を開く（保管庫解除不要）</a>
         <p id="status" role="status" aria-live="polite"></p>
       </form>
     </div>
@@ -94,17 +93,6 @@
 <script src="vault-session.js?v=20261119-video-persistence"></script><script src="vault-conflict-ui.js?v=20261017-readable-conflicts"></script>
   <script src="vault-payload.js?v=20261209-domain-sync"></script>
   <script src="encrypted-chunk-cache.js"></script>
-  <script>
-  (() => {
-    try {
-      const session = window.MangaVault?.loadSession?.();
-      const key = JSON.parse(localStorage.getItem('testCode.statutes.deviceKey.v1') || 'null');
-      const link = document.getElementById('statutesQuickLink');
-      if (session?.refresh_token && session.user?.id && key?.user === session.user.id && typeof key.raw === 'string')
-        link.hidden = false;
-    } catch (_) {}
-  })();
-  </script>
   <script>
   (async () => {
     'use strict';
@@ -142,7 +130,7 @@
       if (pendingContinueButton) pendingContinueButton.remove();
       pendingContinueButton=null;
     }
-    function goReader() { const next = new URLSearchParams(location.search).get('next'); window.location.replace(['images.html','drive-gallery.html'].includes(next) ? next : 'home.html'); }
+    function goReader() { window.location.replace('home.html'); }
     let session = MangaVault.loadSession();
     if (!session || !session.user || !session.user.email) { window.location.replace('index.html'); return; }
     try {
@@ -330,12 +318,12 @@
     document.addEventListener('click',closeAccountMenu);
     document.addEventListener('keydown',(event)=>{ if (event.key === 'Escape') closeAccountMenu(); });
     ui.copy.addEventListener('click',async()=>{ try { await navigator.clipboard.writeText(ui.recoveryCode.textContent); } catch (_) {} });
-    if (!alreadyActive && document.getElementById('statutesQuickLink').hidden) autoUsePasskey();
+    if (!alreadyActive) autoUsePasskey();
   })();
   </script>
   <script src="manga-list-image-cache.js?v=20261011-encrypted-cache"></script>
   <script src="profile-menu.js?v=20261011-nongame-audit"></script>
-  <script src="app-global-shell.js?v=20261207-notice-header-frame"></script>
+  <script src="app-global-shell.js?v=20261216-media-only"></script>
 </body>
 </html>
 

@@ -15,7 +15,6 @@
   const SPA_ITEMS = Object.freeze([
     { key:'home', label:'ホーム', href:'home.html', id:'mobileNavHome' },
     { key:'manga', label:'漫画', href:'manga.html', id:'mobileNavManga' },
-    { key:'images', label:'画像', href:'images.html', id:'mobileNavImages' },
     { key:'video', label:'動画', href:'video.html', id:'mobileNavVideo' },
     { key:'add', label:'追加', href:'add.html', id:'mobileNavAdd' },
     { key:'profile', label:'プロフィール', href:'profile.html', id:'mobileNavProfile' },
@@ -35,9 +34,7 @@
     const name = pathname.split('/').pop() || 'home.html';
     if (name === 'profile.html') return 'profile';
     if (name === 'manga.html') return 'manga';
-    if (name === 'images.html') return 'images';
     if (name === 'add.html') return 'add';
-    if (name === 'statutes.html' || name === 'definition-cards.html') return '';
     if (name === 'video.html' || name === 'video-player.html' || name === 'video-edit.html') return 'video';
     return 'home';
   }
@@ -666,7 +663,7 @@
       return;
     }
     const name = location.pathname.split('/').pop() || 'home.html';
-    if (['home.html','profile.html','manga.html','images.html','video.html','video-player.html','video-edit.html','add.html','statutes.html','definition-cards.html'].includes(name)) ensureSpaNav();
+    if (['home.html','profile.html','manga.html','video.html','video-player.html','video-edit.html','add.html'].includes(name)) ensureSpaNav();
   }
 
   function scheduleAttach() {

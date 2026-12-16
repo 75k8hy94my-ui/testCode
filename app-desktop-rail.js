@@ -19,7 +19,6 @@
     { id: 'desktopNavHome', key: 'home', label: 'ホーム', href: 'home.html' },
     { id: 'desktopNavManga', key: 'manga', label: '漫画', href: 'manga.html' },
     { id: 'desktopNavVideo', key: 'video', label: '動画', href: 'video.html' },
-    { id: 'desktopNavDefinitionCards', key: 'cards', label: '暗記カード', href: 'definition-cards.html' },
     { id: 'desktopNavAdd', key: 'add', label: '追加', href: 'add.html' },
     { id: 'desktopNavBackup', key: 'backup', label: 'バックアップ', href: 'sync.html' },
     { id: 'desktopNavSettings', key: 'settings', label: '設定', href: 'profile.html' },
@@ -37,7 +36,6 @@
     if (page === 'add.html') return 'add';
     if (page === 'video.html' || page === 'video-player.html' || page === 'video-edit.html') return 'video';
     if (page === 'sync.html') return 'backup';
-    if (page === 'definition-cards.html') return 'cards';
     if (page === 'profile.html') return 'settings';
     return '';
   }
@@ -274,8 +272,8 @@
     button.className = 'appDesktopRailItem';
     button.innerHTML = ICONS.search + '<span>探す</span>';
     button.setAttribute('aria-label', '開いているページを検索');
-    button.addEventListener('click', () => { if (pageName() === 'statutes.html') window.StatutesSearch?.toggle?.(); else window.TestCodeContextSearch?.toggle?.(); });
-    button.hidden = !['manga.html', 'video.html', 'statutes.html'].includes(pageName());
+    button.addEventListener('click', () => window.TestCodeContextSearch?.toggle?.());
+    button.hidden = !['manga.html', 'video.html'].includes(pageName());
     return button;
   }
 
@@ -313,7 +311,7 @@
   function syncActive(nav = document.getElementById('appDesktopRail')) {
     if (!nav) return;
     const search = nav.querySelector('#desktopNavSearch');
-    if (search) search.hidden = !['manga.html', 'video.html', 'statutes.html'].includes(pageName());
+    if (search) search.hidden = !['manga.html', 'video.html'].includes(pageName());
     const active = activeKey();
     for (const item of ITEMS) {
       const element = nav.querySelector('#' + item.id);

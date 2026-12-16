@@ -6,21 +6,18 @@ import dashboard from '../home-dashboard.js';
 const read = (name) => fs.readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
 const LEGACY_DEFAULT_IDS = ['bookshelf'];
-const DEFAULT_IDS = ['manga', 'video', 'statutes', 'definitions'];
+const DEFAULT_IDS = ['manga', 'video'];
 
-test('home dashboard exposes four fixed shortcut cards', () => {
+test('home dashboard exposes two fixed shortcut cards', () => {
   assert.deepEqual(dashboard.DEFAULT_CARD_IDS, DEFAULT_IDS);
   assert.deepEqual(Object.keys(dashboard.CARD_CATALOG), DEFAULT_IDS);
   assert.deepEqual(dashboard.CARD_CATALOG.manga, { id:'manga', title:'漫画', kind:'internal', href:'manga.html', badge:'APP' });
   assert.deepEqual(dashboard.CARD_CATALOG.video, { id:'video', title:'動画', kind:'internal', href:'video.html', badge:'APP' });
-  assert.deepEqual(dashboard.CARD_CATALOG.statutes, { id:'statutes', title:'逐条集', kind:'internal', href:'statutes.html', badge:'APP' });
   assert.equal('subtitle' in dashboard.CARD_CATALOG.manga, false);
   assert.equal('subtitle' in dashboard.CARD_CATALOG.video, false);
-  assert.equal('subtitle' in dashboard.CARD_CATALOG.statutes, false);
-  assert.deepEqual(dashboard.CARD_CATALOG.definitions, { id:'definitions', title:'定義カード', kind:'internal', href:'definition-cards.html', badge:'APP' });
 });
 
-test('fixed four cards ignore old Vault layouts and disabled editing APIs', () => {
+test('fixed media cards ignore old Vault layouts and disabled editing APIs', () => {
   for (const old of [['bookshelf'], ['manga'], ['video'], [], ['statutes'], ['video','manga']]) {
     const storage = new Map([['mangaReaderHomeCards', JSON.stringify(old)]]);
     assert.deepEqual(dashboard.loadLayout(storage), DEFAULT_IDS);
@@ -39,7 +36,7 @@ test('home UI has no remove, reorder, or add controls', () => {
 });
 test('home cards render without short description text', () => {
   const spa = read('home-profile-spa.js');
-  assert.match(spa, /const marks=\{manga:'漫',video:'動',statutes:'法',definitions:'定'\}/);
+  assert.match(spa, /const marks=\{manga:'漫',video:'動'\}/);
   assert.doesNotMatch(spa, /card\.subtitle/);
   assert.match(spa, /title\.textContent=card\.title;root\.append\(title\)/);
 });
@@ -53,7 +50,7 @@ test('home page is vault-gated and the shared routes remain intact', () => {
   assert.match(spa, /window\.location\.replace\(['"]index\.html['"]\)/);
   assert.match(home, /home-dashboard\.js\?v=[\w-]+/);
   assert.match(spa, /MangaVault\.saveLocalChanges/);
-  assert.match(read('sync.html'), /\['images\.html','drive-gallery\.html'\]\.includes\(next\) \? next : 'home\.html'/);
+  assert.match(read('sync.html'), /function goReader\(\) \{ window\.location\.replace\('home\.html'\); \}/);
 });
 
 test('logout remains on the profile settings route', () => {
