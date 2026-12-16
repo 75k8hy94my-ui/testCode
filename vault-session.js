@@ -440,6 +440,122 @@
     }
     return { record, remotePayload };
   }
+  // Read-only migration snapshot. Deliberately does not call withSession(), loadPayload(),
+  // syncLatest(), applyToLocalStorage(), setMeta(), or the journal reader that migrates legacy
+  // entries. A stale/ambiguous snapshot is a hard stop rather than an implicit sync.
+  async function readMigrationDeletionState(userId, activeVault) {
+    const keys = window.MangaVaultPayload && window.MangaVaultPayload.LOCAL_ONLY_KEYS;
+    if (!Array.isArray(keys) || typeof keys[0] !== 'string') throw new Error('Migration cannot safely inspect the local deletion journal');
+    const current = localStorage.getItem(keys[0]);
+    if (current) {
+      let envelope;
+      try { envelope = JSON.parse(current); } catch (_) { throw new Error('Local deletion state is unreadable; export stopped'); }
+      if (!envelope || envelope.type !== 'manga-reader-vault-deletion-journal' || envelope.version !== 1
+          || envelope.userId !== userId || !envelope.iv || !envelope.ciphertext) throw new Error('Local deletion state cannot be verified; export stopped');
+      let entries;
+      try {
+        const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64url(envelope.iv), additionalData: journalAad(userId) }, await importAes(activeVault.rawKey), fromB64url(envelope.ciphertext));
+        entries = JSON.parse(new TextDecoder().decode(bytes));
+      } catch (_) { throw new Error('Local deletion state cannot be decrypted; export stopped'); }
+      if (!Array.isArray(entries)) throw new Error('Local deletion state is invalid; export stopped');
+      if (entries.length) throw new Error('Pending local deletions must be synchronized before migration export');
+    }
+    const legacyKey = keys[1];
+    const legacy = legacyKey && localStorage.getItem(legacyKey);
+    if (legacy) {
+      let paths;
+      try { paths = JSON.parse(legacy); } catch (_) { throw new Error('Legacy deletion state is unreadable; export stopped'); }
+      if (!Array.isArray(paths)) throw new Error('Legacy deletion state is invalid; export stopped');
+      if (paths.length) throw new Error('Pending legacy deletions must be synchronized before migration export');
+    }
+  }
+  function requireMigrationSession(expectedUserId) {
+    if (window.TestCodeGuest?.isActive()) throw new Error('Migration export requires the signed-in owner, not guest mode');
+    assertSyncAccess();
+    const session = loadSession();
+    if (!session || !session.user || typeof session.user.id !== 'string' || !session.user.id || !sessionIsFresh(session, 60)) {
+      throw new Error('Sign in with a fresh session before exporting; no automatic refresh was attempted');
+    }
+    if (expectedUserId && expectedUserId !== session.user.id) throw new Error('Signed-in account changed during export');
+    return session;
+  }
+  async function fetchMigrationRecord(session, signal) {
+    const query = '/rest/v1/manga_reader_vaults?select=payload,revision,updated_at&user_id=eq.' + encodeURIComponent(session.user.id) + '&limit=2';
+    let rows; let legacyRevision = false;
+    try { rows = await api(query, { token: session.access_token, cache: 'no-store', signal }); }
+    catch (error) {
+      if (!String(error.message || '').includes('(400)')) throw error;
+      const legacyQuery = '/rest/v1/manga_reader_vaults?select=payload,updated_at&user_id=eq.' + encodeURIComponent(session.user.id) + '&limit=2';
+      rows = await api(legacyQuery, { token: session.access_token, cache: 'no-store', signal });
+      legacyRevision = true;
+    }
+    if (rows && rows.length > 1) throw new Error('Multiple current vault rows were returned; export stopped');
+    const record = rows && rows[0] ? Object.assign({}, rows[0], legacyRevision ? { legacyRevision: true, revision: 1 } : {}) : null;
+    assertSyncAccess();
+    if (!record || record.legacyRevision || !Number.isSafeInteger(Number(record.revision)) || Number(record.revision) < 1) {
+      throw new Error('A verifiable current cloud revision is unavailable; migration export stopped');
+    }
+    if (!record.payload || !record.payload.data || !record.payload.keyWraps) throw new Error('Current encrypted cloud vault payload is unavailable');
+    return record;
+  }
+  async function readLatestSnapshotForMigration(options = {}) {
+    const session = requireMigrationSession(options.expectedUserId);
+    const activeVault = loadActive();
+    if (!activeVault) throw new Error('Unlock the vault before exporting');
+    const user = session.user;
+    if (hasPendingLocalChanges()) throw new Error('Pending vault edits must be synchronized before migration export');
+    await readMigrationDeletionState(user.id, activeVault);
+    if (options.signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
+    const record = await fetchMigrationRecord(session, options.signal);
+    if (options.signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
+    if (!loadActive()) throw new Error('Vault was locked during export');
+    if (!record || record.legacyRevision || !Number.isSafeInteger(Number(record.revision)) || Number(record.revision) < 1) {
+      throw new Error('A verifiable current cloud revision is unavailable; migration export stopped');
+    }
+    if (!record.payload || !record.payload.data || !record.payload.keyWraps
+        || stableJson(record.payload.keyWraps) !== stableJson(activeVault.keyWraps || {})) {
+      throw new Error('Cloud vault key wrapping changed; unlock the current cloud vault and retry');
+    }
+    let remotePayload;
+    try {
+      const clearBytes = await decrypt(await importAes(activeVault.rawKey), record.payload.data);
+      remotePayload = JSON.parse(new TextDecoder().decode(clearBytes));
+    } catch (_) { throw new Error('The current cloud payload could not be decrypted; export stopped'); }
+    assertSyncAccess();
+    if (window.TestCodeGuest?.isActive() || !loadActive() || hasPendingLocalChanges()) throw new Error('Vault access or local state changed during export');
+    await readMigrationDeletionState(user.id, activeVault);
+    if (!window.MangaVaultPayload || typeof window.MangaVaultPayload.buildFromLocalStorage !== 'function') throw new Error('Local vault baseline is unavailable; export stopped');
+    const known = getMeta(user.id);
+    const revision = Number(record.revision);
+    if (known && known.revision !== undefined && (!Number.isSafeInteger(Number(known.revision)) || Number(known.revision) !== revision)) {
+      throw new Error('Local and cloud revisions differ; synchronize before exporting');
+    }
+    const localPayload = window.MangaVaultPayload.buildFromLocalStorage();
+    if (known && known.encryptedBaseline) {
+      const baseline = await decryptBaseline(known.encryptedBaseline, user.id);
+      const baselineRevision = Number(known.encryptedBaseline.revision);
+      if (!Number.isSafeInteger(baselineRevision) || baselineRevision !== revision || Number(known.revision) !== revision
+          || !sameLocalPayload(window.MangaVaultPayload.normalize(localPayload), window.MangaVaultPayload.normalize(baseline))) {
+        throw new Error('Local data does not match the verified cloud baseline; synchronize before exporting');
+      }
+    } else if (!sameLocalPayload(window.MangaVaultPayload.normalize(localPayload), window.MangaVaultPayload.normalize(remotePayload))) {
+      throw new Error('No matching local/cloud baseline is available; synchronize before exporting');
+    }
+    const currentSession = loadSession();
+    const currentVault = loadActive();
+    if (!currentSession || currentSession.user?.id !== user.id || !sessionIsFresh(currentSession, 10)
+        || !currentVault || stableJson(currentVault.keyWraps || {}) !== stableJson(activeVault.keyWraps || {})) {
+      throw new Error('Account or vault changed while preparing the export');
+    }
+    assertSyncAccess();
+    return { payload: remotePayload, revision, updatedAt: typeof record.updated_at === 'string' ? record.updated_at : null, ownerId: user.id };
+  }
+  async function verifyLatestSnapshotForMigration(revision, expectedUserId, signal) {
+    try {
+      const latest = await readLatestSnapshotForMigration({ expectedUserId, signal });
+      return Number(latest.revision) === Number(revision);
+    } catch (_) { return false; }
+  }
   async function previewVaultHistoryRestore(historyId) {
     const id = String(historyId || '').trim();
     if (!id) throw new Error('復元ポイントを指定してください。');
@@ -1112,7 +1228,7 @@
     }, delay);
     if (autoSyncTimer && typeof autoSyncTimer.unref === 'function') autoSyncTimer.unref();
   }
-  if (typeof window.addEventListener === 'function') {
+  if (!window.TestCodeMigrationExportMode && typeof window.addEventListener === 'function') {
     window.addEventListener('load', () => requestAutoVaultSync(), { once: true });
     window.addEventListener('online', () => requestAutoVaultSync(true));
     window.addEventListener('focus', () => requestAutoVaultSync());
@@ -1120,7 +1236,7 @@
       if (event && event.key === SESSION_KEY) clearHistoryRestorePreview();
     });
   }
-  if (window.document && typeof window.document.addEventListener === 'function') {
+  if (!window.TestCodeMigrationExportMode && window.document && typeof window.document.addEventListener === 'function') {
     window.document.addEventListener('visibilitychange', () => {
       if (window.document.visibilityState === 'visible') requestAutoVaultSync();
     });
@@ -1368,6 +1484,6 @@
     });
     return retryPendingLocalChanges(result);
   }
-  window.MangaVault = { SESSION_KEY, META_KEY, ACTIVE_KEY, loadSession, saveSession, clearActive, lockVault, loadActive, waitForActive, ensureSession, refreshSession, sessionIsFresh, isSessionAuthError, api, withSession, fetchRecordForUi, listVaultHistory, getVaultHistorySnapshot, setVaultHistoryProtected, previewVaultHistoryRestore, confirmVaultHistoryRestore, loadPayload, initialize, initializeWithPasskey, registerPasskey, listPasskeys, renamePasskey, removePasskey, removePasskeys, changePassphrase, savePayload, saveLocalChanges, syncLatest, syncStatutesLatest, resolveConflicts, recordSyncDeletion, recordGuardedSyncDeletion, markLocalChangesPending, hasPendingLocalChanges, guardPendingSyncLeave };
+  window.MangaVault = { SESSION_KEY, META_KEY, ACTIVE_KEY, loadSession, saveSession, clearActive, lockVault, loadActive, waitForActive, ensureSession, refreshSession, sessionIsFresh, isSessionAuthError, api, withSession, fetchRecordForUi, listVaultHistory, getVaultHistorySnapshot, setVaultHistoryProtected, previewVaultHistoryRestore, confirmVaultHistoryRestore, readLatestSnapshotForMigration, verifyLatestSnapshotForMigration, loadPayload, initialize, initializeWithPasskey, registerPasskey, listPasskeys, renamePasskey, removePasskey, removePasskeys, changePassphrase, savePayload, saveLocalChanges, syncLatest, syncStatutesLatest, resolveConflicts, recordSyncDeletion, recordGuardedSyncDeletion, markLocalChangesPending, hasPendingLocalChanges, guardPendingSyncLeave };
 })();
 

@@ -21,6 +21,7 @@
     { id: 'desktopNavVideo', key: 'video', label: '動画', href: 'video.html' },
     { id: 'desktopNavAdd', key: 'add', label: '追加', href: 'add.html' },
     { id: 'desktopNavBackup', key: 'backup', label: 'バックアップ', href: 'sync.html' },
+    { id: 'desktopNavMigrationExport', key: 'backup', label: '移行用一括ＤＬ', href: 'sync.html?migration=1' },
     { id: 'desktopNavSettings', key: 'settings', label: '設定', href: 'profile.html' },
   ];
 
