@@ -118,7 +118,7 @@
     const supabase = root.MANGA_READER_SUPABASE || {};
     const mediaAccess = root.MangaReaderMediaAccess;
     if (root.TestCodeGuest?.isActive() || !session?.user?.id || !vault.sessionIsFresh(session, 60)
-        || !vault.loadActive() || !mediaAccess || mediaAccess.canReadProtectedData() !== true
+        || !vault.loadActive() || typeof mediaAccess?.canReadProtectedData !== 'function'
         || !supabase.url || !supabase.publishableKey) {
       root.location.replace('home.html');
       return;
@@ -143,6 +143,22 @@
     const clearSecrets = () => { passphrase.value = ''; confirmPassphrase.value = ''; };
     const releaseUrl = () => { if (objectUrl) root.URL.revokeObjectURL(objectUrl); objectUrl = null; };
     const cancel = () => { if (controller && !controller.signal.aborted) controller.abort(); };
+    let lastIpState;
+    const syncIpStatus = () => {
+      const allowed = mediaAccess.canReadProtectedData() === true;
+      const ipStatus = mediaAccess.getStatus?.();
+      const state = allowed ? 'allowed' : ipStatus === 'checking' || ipStatus === 'pending' ? 'checking' : 'blocked';
+      startButton.disabled = running || !allowed;
+      if (running && !allowed) cancel();
+      if (!running && state !== lastIpState) {
+        setStatus(state === 'checking' ? '公開IPを確認しています。'
+          : state === 'blocked' ? '日本国外のIP範囲であることを確認できなかったため、書き出しできません。接続を確認して再読み込みしてください。'
+          : '');
+      }
+      lastIpState = state;
+    };
+    root.document.addEventListener?.('manga-reader-vpn-status', syncIpStatus);
+    syncIpStatus();
     cancelButton.addEventListener('click', cancel);
     root.addEventListener('pagehide', cancel, { once: true });
     root.addEventListener('manga-vault-cleared', cancel);
@@ -211,7 +227,7 @@
         clearSecrets();
         controller = null;
         running = false;
-        startButton.disabled = false;
+        startButton.disabled = mediaAccess.canReadProtectedData() !== true;
         cancelButton.hidden = true;
       }
     });

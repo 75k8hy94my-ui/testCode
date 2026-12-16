@@ -109,7 +109,7 @@
         <label class="migration-label" for="migrationPassphraseConfirm">パスフレーズ（確認）</label>
         <input id="migrationPassphraseConfirm" class="migration-input" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false">
         <div class="migration-actions">
-          <button id="migrationExportStart" type="button">暗号化してダウンロード</button>
+          <button id="migrationExportStart" type="button" disabled>暗号化してダウンロード</button>
           <button id="migrationExportCancel" type="button" hidden>キャンセル</button>
         </div>
         <p id="migrationExportStatus" role="status" aria-live="polite"></p>
@@ -130,7 +130,7 @@
   <script src="encrypted-asset-storage.js"></script>
   <script src="encrypted-asset-reader.js"></script>
   <script src="migration-export-format.js?v=20261217-migration-v1"></script>
-  <script src="migration-export-page.js?v=20261217-migration-v1"></script>
+  <script src="migration-export-page.js?v=20261217-migration-ip-wait"></script>
   <script>
   (async () => {
     'use strict';

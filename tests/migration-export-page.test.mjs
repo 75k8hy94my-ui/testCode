@@ -190,3 +190,40 @@ test('synthetic already-unlocked old-profile route creates encrypted download wi
   assert.equal(new TextDecoder().decode(output).includes('must-not-export'), false);
   assert.equal(new TextDecoder().decode(output).includes('never-export-this'), false);
 });
+
+test('signed-in export waits for first IP verdict, blocks a denial, and enables only on confirmed allowance', async () => {
+  const elements = new Map();
+  const events = new Map();
+  let verdict = 'pending', redirects = 0, vaultReads = 0;
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, { hidden: true, disabled: false, value: '', dataset: {}, addEventListener(name, fn) { this[name] = fn; } });
+    return elements.get(id);
+  };
+  const doc = { getElementById: get, addEventListener(name, fn) { events.set(name, fn); } };
+  const root = {
+    AbortController, document: doc, location: { replace() { redirects++; } }, addEventListener() {},
+    MANGA_READER_SUPABASE: { url: 'https://vault.test', publishableKey: 'public' }, TestCodeMigrationExportFormat: {},
+    MangaVault: { loadSession: () => ({ user: { id: 'fixture' } }), sessionIsFresh: () => true, loadActive: () => ({}), hasPendingLocalChanges: () => false,
+      readLatestSnapshotForMigration() { vaultReads++; throw new Error('test sentinel'); } },
+    MangaReaderMediaAccess: { canReadProtectedData: () => verdict === 'allowed', getStatus: () => verdict },
+  };
+  root.window = root;
+  vm.runInNewContext(pageSource, root);
+  await root.TestCodeMigrationExportPage.start();
+  assert.equal(redirects, 0, 'pending IP lookup should not cause redirect');
+  assert.equal(get('migrationExportView').hidden, false);
+  assert.equal(get('migrationExportStart').disabled, true);
+  assert.notEqual(get('migrationExportStatus').textContent, '');
+  verdict = 'blocked'; events.get('manga-reader-vpn-status')();
+  assert.equal(get('migrationExportStart').disabled, true);
+  get('migrationPassphrase').value = get('migrationPassphraseConfirm').value = 'synthetic-phrase';
+  await get('migrationExportStart').click();
+  assert.equal(vaultReads, 0);
+  verdict = 'allowed'; events.get('manga-reader-vpn-status')();
+  assert.equal(get('migrationExportStart').disabled, false);
+  get('migrationPassphrase').value = get('migrationPassphraseConfirm').value = 'synthetic-phrase';
+  await get('migrationExportStart').click();
+  assert.equal(vaultReads, 1);
+  verdict = 'blocked'; events.get('manga-reader-vpn-status')();
+  assert.equal(get('migrationExportStart').disabled, true);
+});
