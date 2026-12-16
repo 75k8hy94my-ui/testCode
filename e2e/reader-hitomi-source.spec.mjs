@@ -71,13 +71,26 @@ test('Hitomi gallery metadata is resolved into reader images without persisting 
     }));
     throw error;
   }
-  await expect(page.locator('.readerPageImage')).toBeVisible();
-  const first = await page.locator('.readerPageImage').getAttribute('src');
-  expect(first).toContain('/1795075201/2730/' + firstHash + '.webp');
+  // Local enhancement replaces src with a blob, but keeps the resolved page URL.
+  const image = page.locator('.readerPageImage');
+  async function expectReaderPage(expectedUrl) {
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate(img => {
+      const enhanced = img.dataset.localEnhanced === 'true' && img.src.startsWith('blob:' + location.origin + '/');
+      return {
+        source: enhanced ? img.dataset.originalSrc : img.src,
+        ready: !img.dataset.enhancePending && img.complete && img.currentSrc === img.src,
+        size: [img.naturalWidth, img.naturalHeight]
+      };
+    })).toEqual({ source: expectedUrl, ready: true, size: [2, 2] });
+    await image.evaluate(img => img.decode());
+    expect(remoteRequests).toContain(expectedUrl);
+  }
+
+  await expectReaderPage('https://w1.gold-usergeneratedcontent.net/1795075201/2730/' + firstHash + '.webp');
   await page.locator('#nextBtn').click();
   await expect(page.locator('#pageLabel')).toHaveText('2 / 2');
-  const second = await page.locator('.readerPageImage').getAttribute('src');
-  expect(second).toContain('/1795075201/3003/' + secondHash + '.webp');
+  await expectReaderPage('https://w2.gold-usergeneratedcontent.net/1795075201/3003/' + secondHash + '.webp');
 
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mangaReaderSavedItems'))[0]);
   expect(saved.pages).toBeUndefined();
